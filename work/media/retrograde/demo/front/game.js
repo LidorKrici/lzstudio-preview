@@ -197,7 +197,7 @@ const RG_RUN = () => {
     for (const id of S.timers) clearTimeout(id);
     S.timers.clear(); flushTweens(); clearFx(); S.exiting.length = 0; S.shocks.length = 0; S.bw = null; S.shake = null; S.flash = 0;
     for (const p of POOL) p.on = false;
-    for (const tk of S.tok) if (tk) { tk.ox = tk.oy = 0; tk.sc = 1; tk.al = 1; tk.glow = 0; tk.lift = 0; tk.sq = 0; tk.shine = 0; tk.yaw = 0; tk.hue = false; }
+    for (const tk of S.tok) if (tk) { tk.ox = tk.oy = 0; tk.sc = 1; tk.al = 1; tk.glow = 0; tk.lift = 0; tk.sq = 0; tk.shine = 0; tk.yaw = 0; tk.hue = false; tk.clip = null; }
     S.flyers.length = 0;
     el.card.classList.remove('on'); el.plus.classList.remove('on'); if (el.mpop) el.mpop.classList.remove('on'); el.root.classList.remove('tense'); el.big.classList.remove('on', 'done'); el.grid.style.transform = el.gbg.style.transform = el.gund.style.transform = el.b3d.style.transform = '';
     S.dirty = true; S.fxLive = true;
@@ -495,8 +495,11 @@ const RG_RUN = () => {
   /* A spell: light gathers in his hands for the last 0.6 s before the gesture's peak (a glowing orb and a small turning
    * rune ring, sparks drawn in), then at the peak a comet with a long tail flies from his hands to the target and lands
    * with a burst, a shock ring and a flash on the board. power 1 = a win, 2 = a big spell, 3 = a summoning (crimson-gold). */
+  // 2026-11-29, Lidor: the wizard's magic (the ribbon, the comet, the current of light, all drawn in code) "looks made in
+  // code" and is off. He still gestures; the win itself is carried by the planets' own clips.
+  const WIZ_MAGIC = false;
   function spellTo(tx, ty, power = 1, peakSec = .6) {
-    if (!S.wiz || api.reduced) return;
+    if (!WIZ_MAGIC || !S.wiz || api.reduced) return;
     const now = performance.now(), rel = now + Math.max(.35, peakSec) * 1000 * api.speed();
     S.spells.push({ tx, ty, power, rel, fl: (420 + power * 90) * api.speed(), from: null, hit: false, trail: [] }); S.fxLive = true;
   }
@@ -505,7 +508,7 @@ const RG_RUN = () => {
    * cluster cell by cell, in the same order as the gold line (L.depth), with a spark where it arrives. Tied to the win and
    * only to it: no magic at any other time in the base game. */
   function streamWin(lines, power) {
-    if (!S.wiz || api.reduced || !lines.length) return;
+    if (!WIZ_MAGIC || !S.wiz || api.reduced || !lines.length) return;
     const hd = RGWiz.hand('R'); if (!hd) return;
     RGWiz.glow(1);
     const col = SPELL_COL[Math.min(3, power)], sp = api.speed(), now = performance.now(), n = S.small ? 1 : 2;
@@ -602,7 +605,7 @@ const RG_RUN = () => {
   }
   // a stream of light from his casting hand to a point on the stage (stage px), with a flare at the hand
   function castTo(tx, ty, n = 26, cols) {
-    if (!S.wiz || api.reduced) return;
+    if (!WIZ_MAGIC || !S.wiz || api.reduced) return;
     const hd = RGWiz.hand(); if (!hd) return;
     RGWiz.glow(1);
     const c = cols || ['#fff6d0', '#ffd76a', '#bfe0ff', '#ffffff'], cs = S.cs;
@@ -675,12 +678,49 @@ const RG_RUN = () => {
     }
     S.dirty = true;
   }
-  function loadLater() { if (window.RGWiz && RGWiz.loadRest) RGWiz.loadRest(); if (S.b3d === false) loadTurns(); setTimeout(warmGPU, 2500); if (window.RGSound && RGSound.loadRest) RGSound.loadRest(); }
+  function loadLater() { loadClips(); if (window.RGWiz && RGWiz.loadRest) RGWiz.loadRest(); if (S.b3d === false) loadTurns(); setTimeout(warmGPU, 2500); if (window.RGSound && RGSound.loadRest) RGSound.loadRest(); }
   // each strip is decoded off the main thread (createImageBitmap) before it is cut into the small atlas, so neither the
   // load nor the cut ever decodes a 5000-7000 px picture in the middle of a frame
   const BM = {};
   function bitmap(img, key) { if (window.createImageBitmap) createImageBitmap(img).then(b => { BM[key] = b; }, () => { BM[key] = img; }); else BM[key] = img; }
   function loadTurns() { if (turnsAsked) return; turnsAsked = true; for (const s of PLANETS + 'WA') { const i = new Image(); i.onload = () => { STRIP[s] = i; bitmap(i, s + 't'); S.dirty = true; }; i.src = 'assets/sym/' + s + '.webp'; } }
+  /* Each symbol's own win clip (2026-11-29, Lidor: every planet must come alive when it wins): the Sun laughs, Mars roars,
+     the Moon winks, Saturn's ring spins... AI clips that start on the game's own symbol (tools/sym-win-anim.mjs ->
+     assets/sym/<s>-win.webp): CLIP_N frames, CLIP_COLS a row, the rise from rest to the peak. The symbol fills 600/1024 of
+     the clip's picture, which is cut CLIP_CROP of the way out (the Sun's rays grow wider: its picture is cut whole). While
+     a clip plays, the 3D medallion is hidden and the clip is drawn in its place, at its size, lift and fade. */
+  // CLIP_MS: the rise to the peak at normal speed; CLIP_WAIT: the most a win waits for it before the burst
+  // 2026-11-29, Lidor: "too fast": 2 s (was 1.3 s; the clips' own motion was played 2.3x too quick), and the win waits for it
+  const WIN_LINES = false;
+  // CLIP_MS 1.6 s (Lidor: "a little faster" than 2 s); CLIP_GROW 1.2 (was 1.6: Lidor, "much less")
+  const CLIP_MS = 1600, CLIP_WAIT = 1500, CLIP_GROW = 1.2;
+  const WINCLIP = {}, CLIP_N = 30, CLIP_COLS = 6, CLIP_CROP = { G: 1 }, CLIP_FIT = 1024 / 600;
+  let clipsAsked = false;
+  function loadClips() { if (clipsAsked) return; clipsAsked = true; for (const s of PLANETS + 'WA') { const i = new Image(); i.onload = () => { WINCLIP[s] = i; bitmap(i, s + 'w'); }; i.src = 'assets/sym/' + s + '-win.webp'; } }
+  // back = the clip runs to its peak and back down again (a symbol that stays on the board, the astrolabe); otherwise it
+  // stops on its peak and the medallion bursts into stardust from there
+  function playClip(tk, ms, delay = 0, back = false) {
+    if (api.reduced || !WINCLIP[tk.sym]) return 0;
+    const sp = api.speed(), t0 = performance.now() + delay * sp, dur = ms * sp;
+    tk.clip = { t0, dur, back }; return t0 + dur * (back ? 2 : 1);
+  }
+  function clipFrame(tk) {
+    const k = tk.clip; if (!k) return -1;
+    let q = (performance.now() - k.t0) / k.dur; if (q < 0) return -1;
+    if (k.back) { if (q >= 2) { tk.clip = null; return -1; } if (q > 1) q = 2 - q; }
+    else if (q > 4) { tk.clip = null; return -1; }                       // (safety: a winner that stayed on the board)
+    S.dirty = true;
+    return Math.min(CLIP_N - 1, Math.floor(q * CLIP_N));
+  }
+  function drawClip(c, tk) {
+    const f = clipFrame(tk); if (f < 0) return false;
+    const img = BM[tk.sym + 'w'] || WINCLIP[tk.sym], px = WINCLIP[tk.sym].width / CLIP_COLS;
+    // every winner grows a little as it comes alive, up to CLIP_GROW at the peak (Lidor: "a bit bigger, not as big as before")
+    const g = 1 + (CLIP_GROW - 1) * easeOut(Math.min(1, f / (CLIP_N * .35)));
+    const { x, y, z } = tokenGeo(tk), d = z * g * (CLIP_CROP[tk.sym] || .86) * CLIP_FIT;
+    c.globalAlpha = tk.al; c.drawImage(img, (f % CLIP_COLS) * px, Math.floor(f / CLIP_COLS) * px, px, px, x - d / 2, y - d / 2, d, d); c.globalAlpha = 1;
+    return true;
+  }
   function loadStrips() {
     for (const s of PLANETS + 'WA') {
       const j = new Image(); j.onload = () => { SWAY[s] = j; bitmap(j, s + 's'); S.dirty = true; }; j.src = 'assets/sym/' + s + '-sway.webp';
@@ -883,7 +923,7 @@ const RG_RUN = () => {
     c.globalAlpha = 1;
   }
   function tokenItem(tk, M) {
-    if (tk.al <= .01) return null;
+    if (tk.al <= .01 || clipFrame(tk) >= 0) return null;                  // a playing win clip takes the medallion's place
     const { cs, lift, x, y0, y, z } = tokenGeo(tk);
     if (y0 < -cs || y0 > S.G + cs) return null;
     const special = tk.sym === 'A', a = S.antic && !special && tk.col < S.antic.col && tk.oy === 0 ? tk.al * .42 : tk.al;
@@ -897,13 +937,14 @@ const RG_RUN = () => {
     if (tk.al <= .01) return;
     const { cs, x, y0, y } = tokenGeo(tk);
     if (y0 < -cs || y0 > S.G + cs) return;
+    drawClip(c, tk);
     if (tk.shine > .01 && tk.shine < .99) { const s = tk.shine, gz = cs * .62; c.globalCompositeOperation = 'lighter'; c.globalAlpha = Math.sin(s * PI) * .8 * tk.al; c.drawImage(S.glowWhite, x + (s - .5) * cs * .7 - gz / 2, y + (s - .5) * cs * .5 - gz / 2, gz, gz); c.globalCompositeOperation = 'source-over'; }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   }
   function drawToken(c, tk) {               // the 2D fallback (no WebGL): everything on one canvas, as before
     drawTokenUnder(c, tk);
     if (tk.al <= .01) return;
-    const it = tokenItem(tk, 0); if (!it) return;
+    const it = tokenItem(tk, 0); if (!it) { drawTokenOver(c, tk); return; }   // (a win clip: drawn by drawTokenOver)
     c.globalAlpha = it.a;
     if (it.sx !== 1) drawSym(c, tk.sym, it.yaw, it.x - it.z * it.sx / 2, it.y - it.z * it.sy / 2, it.z * it.sx, it.z * it.sy);
     else drawSym(c, tk.sym, it.yaw, it.x - it.z / 2, it.y - it.z / 2, it.z, it.z);
@@ -982,10 +1023,11 @@ const RG_RUN = () => {
       c.globalAlpha = 1; c.restore();
     }
     for (const r of S.rings) drawBurst(c, r, r.x, r.y, cs * 1.25);            // a painted light burst on the cell
-    // constellation lines, each drawn cell to cell behind a travelling spark
+    // constellation lines, each drawn cell to cell behind a travelling spark. Off since 2026-11-29 (Lidor: the line that
+    // links them "is drawn in code too"); L.p still times the win, nothing is drawn
     c.lineCap = 'round';
     for (const L of S.lines) {
-      if (L.al <= .01) continue;
+      if (!WIN_LINES || L.al <= .01) continue;
       const head = L.p * (L.maxD + 1.001);
       for (const [lw, col, a] of [[cs * .22, '#ffc24a', .22], [cs * .1, '#ffe08a', .5], [cs * .045, '#fffbe6', 1]]) {
         c.lineWidth = Math.max(1, lw); c.strokeStyle = A.rgba(col, (a * L.al).toFixed(3)); c.beginPath();
@@ -1266,7 +1308,8 @@ const RG_RUN = () => {
     for (const tk of old) { S.exiting.push(tk); oldCol[tk.col].push(tk); }
     const gone = tk => { const i = S.exiting.indexOf(tk); if (i >= 0) S.exiting.splice(i, 1); };
     S.grid = g; S.hasScat = g.includes('A');
-    const FALL = 360, DIST = 7.6;
+    // 2026-11-29, Lidor: "every spin got too fast again": each column falls in 500 ms (was 360), 90 ms apart (was 48)
+    const FALL = 500, DIST = 7.6, GAP = 90;
     let seen = 0;
     for (let col = 0; col < 7; col++) {
       const antic = seen === 2, fall = antic ? 900 : FALL;
@@ -1291,7 +1334,7 @@ const RG_RUN = () => {
         } else if (order === 0 && !api.reduced) after(fall * .72, () => { const [x, y] = cellXY(i); burst(x, y + (up ? -1 : 1) * S.cs * .42, S.small ? 2 : 4, { cols: ['#e8ecff', '#ffe9a8', '#cfd8ff'], speed: .35, life: .55, grav: 1.2 }); });
       }
       Sfx.land(col, up, fall * .72 * sp / 1000);
-      await ctx.sleep(antic ? 420 : 48);
+      await ctx.sleep(antic ? 420 : GAP);
     }
     S.antic = null; S.anticOut = false; S.dirty = true; el.root.classList.remove('tense'); if (RGS) RGS.tension(false); if (S.wizWorried) { S.wizWorried = false; wiz(g.filter(x => x === 'A').length >= 3 ? 'surprised' : 'idle'); }
     preCast(next);
@@ -1308,10 +1351,12 @@ const RG_RUN = () => {
   async function doCascade(e, ctx, nextEv) {
     const next = String(e.grid || '').split('');
     if (next.length !== 49) return;
-    // A round that ends below its cost is shown quickly (catalog item 3: at most 0.6 s longer than a loss): the same
-    // steps at about three times the pace, no wait for the wizard, the amount simply lands on TOTAL WIN.
+    // A round that ends below its cost is shown briefly (standard 7.1: a small sparkle, no celebration): shorter pauses,
+    // no wait for the wizard or the winners' clips, the amount simply lands on TOTAL WIN. The motion itself (the drop,
+    // the refill) keeps its normal pace: until 2026-11-29 it ran at 3.3x, and Lidor saw "suddenly in the middle of the
+    // game the spins get fast" on every small win.
     const quick = !S.featOn && ctx.winX < ctx.cost;
-    if (quick) { const s0 = ctx.sleep, sp0 = ctx.speed; ctx = Object.assign(Object.create(ctx), { sleep: ms => s0.call(ctx, ms * .3), speed: () => sp0.call(ctx) * .3 }); }
+    if (quick) { const s0 = ctx.sleep; ctx = Object.assign(Object.create(ctx), { sleep: ms => s0.call(ctx, ms * .55) }); }
     const sp = ctx.speed(), wins = Array.isArray(e.wins) ? e.wins : [], mult = Number(e.mult) || 1, up = S.retro;
     setMult(mult, false);
     setLevel(up ? 3 : 2);
@@ -1338,7 +1383,7 @@ const RG_RUN = () => {
     }
     // 1. gold lines link each cluster cell to cell behind a travelling spark; its medallions lift and catch the light
     const gone = new Uint8Array(49), lines = [];
-    let biggest = 0;
+    let biggest = 0, clipEnd = 0;
     Sfx.run(mult, wins.length, up);
     wins.forEach((w, wi) => {
       const cells = (Array.isArray(w.cells) ? w.cells : []).filter(k => k >= 0 && k < 49);
@@ -1347,7 +1392,7 @@ const RG_RUN = () => {
       const L = buildLine(cells); S.lines.push(L); lines.push({ L, w, n: cells.length });
       tween((300 + Math.min(160, L.maxD * 22)) * sp, q => {
         L.p = q;
-        if (api.reduced || Math.random() > .5 || !L.segs.length) return;
+        if (!WIN_LINES || api.reduced || Math.random() > .5 || !L.segs.length) return;
         const s = L.segs[Math.floor(Math.random() * L.segs.length)], hd = q * (L.maxD + 1) - s.d;
         if (hd > 0 && hd < 1) { const [ax, ay] = cellXY(s.a), [bx, by] = cellXY(s.b); burst(ax + (bx - ax) * hd, ay + (by - ay) * hd, 1, { speed: .25, life: .7, grav: 1 }); }
       }, { delay: (lead + wi * 50) * sp, ease: easeInOut });
@@ -1355,7 +1400,10 @@ const RG_RUN = () => {
         gone[k] = 1;
         const tk = S.tok[k], q0 = { k, al: 0 }; S.cellGlow.push(q0);
         tween(300 * sp, q => { q0.al = q; if (tk) { tk.glow = Math.max(tk.glow, q); tk.lift = backOut(q); tk.shine = q; } }, { delay: (lead + wi * 50 + L.depth[k] * 28) * sp, done: () => { if (tk) tk.shine = 0; } });
-        if (tk) spin(tk, 1, 620, lead + wi * 50 + L.depth[k] * 28);                 // the winners turn once on their axis as the line reaches them
+        // as the line reaches them the winners come alive (their own clip: a laugh, a roar, a wink), or turn once on
+        // their axis while the clips are still loading
+        const at = lead + wi * 50 + L.depth[k] * 28, end = tk ? playClip(tk, CLIP_MS, at) : 0;
+        if (end) clipEnd = Math.max(clipEnd, end); else if (tk) spin(tk, 1, 620, at);
       }
     });
     if (lines.length && castAt >= 0) after(castAt * 1000, () => streamWin(lines, mult >= 5 ? 2 : 1));
@@ -1374,6 +1422,8 @@ const RG_RUN = () => {
     Sfx.win(mult, big, up);
     if (grand) { flash(.8, 420); shake(S.cs * .07, 300); await ctx.sleep(110); }           // hit-stop on the biggest moments
     await ctx.sleep(240);
+    // the winners' clips reach their peak before the cluster bursts (at most CLIP_WAIT more)
+    { const w = clipEnd - performance.now(); if (!quick && w > 40) await ctx.sleep(Math.min(CLIP_WAIT, w / api.speed())); }
     // 3. the cluster dissolves into stardust that streams to the total; a cluster of 7+ leaves a comet behind
     const born = new Set((Array.isArray(e.wilds) ? e.wilds : []).filter(k => gone[k]));
     Sfx.dust(up);
@@ -1390,12 +1440,12 @@ const RG_RUN = () => {
       S.tok[k] = null; S.dying.push(tk);
       const col = SYMCOL[tk.sym] || SYMCOL.G, s0 = tk.sc;
       burst(...cellXY(k), S.small ? 6 : 12, { cols: [col[0], col[1], '#ffffff', col[0]], speed: 1.15, grav: 1.5, life: .9 }); stream(k, per);
-      tween(260 * sp, q => { tk.sc = s0 + (1.45 - s0) * q; tk.al = 1 - q * q; tk.glow = 1 - q; tk.lift = 1 + q * .5; }, { done: () => { const i = S.dying.indexOf(tk); if (i >= 0) S.dying.splice(i, 1); } });
+      tween(260 * sp, q => { tk.sc = s0 + ((tk.clip ? 1.12 : 1.45) - s0) * q; tk.al = 1 - q * q; tk.glow = 1 - q; tk.lift = 1 + q * .5; }, { done: () => { const i = S.dying.indexOf(tk); if (i >= 0) S.dying.splice(i, 1); } });
     }
     let bn = 0;
     for (const k of born) {
       const tk = S.tok[k]; if (!tk) continue;
-      tk.sym = 'W'; tk.hue = false; tk.glow = 1; tk.sc = .2; tk.lift = 0; tk.shine = 0;
+      tk.sym = 'W'; tk.clip = null; tk.hue = false; tk.glow = 1; tk.sc = .2; tk.lift = 0; tk.shine = 0;
       tween(440 * sp, q => { tk.sc = .2 + .8 * q; }, { ease: backOut }); spin(tk, 2, 900);
       tween(900 * sp, q => { tk.glow = 1 - q; }, { delay: 300 * sp });
       pulseRing(k, '#bfe0ff', 800); burst(...cellXY(k), 16, { cols: ['#ffffff', '#bfe0ff', '#ffe9a8'], speed: 1.2, grav: 0 });
@@ -1439,7 +1489,7 @@ const RG_RUN = () => {
     const ecl = !!e.eclipse, m0 = ecl ? (Number(e.mult) || ECLIPSE_MULT) : 1;
     S.featOn = true; S.feat = 0; S.left = n; S.spins = 0; S.ecl = ecl;
     Sfx.trigger();
-    for (let k = 0; k < 49; k++) { const tk = S.tok[k]; if (tk && tk.sym === 'A') { pulseRing(k, '#ff9ec0', 1000); spin(tk, 2, 900); tween(900 * sp, q => { tk.glow = Math.sin(q * PI) * 1.2 + .3; tk.lift = Math.sin(q * PI); tk.sc = 1 + .2 * Math.sin(q * PI); }); burst(...cellXY(k), 16, { cols: ['#ffd0e0', '#ffe9a8', '#c9a0ff'], speed: 1.1, grav: 0 }); } }
+    for (let k = 0; k < 49; k++) { const tk = S.tok[k]; if (tk && tk.sym === 'A') { pulseRing(k, '#ff9ec0', 1000); if (!playClip(tk, 700, 0, true)) spin(tk, 2, 900); tween(900 * sp, q => { tk.glow = Math.sin(q * PI) * 1.2 + .3; tk.lift = Math.sin(q * PI); tk.sc = 1 + .2 * Math.sin(q * PI); }); burst(...cellXY(k), 16, { cols: ['#ffd0e0', '#ffe9a8', '#c9a0ff'], speed: 1.1, grav: 0 }); } }
     wiz('surprised');
     await ctx.sleep(850);
     { wiz('summon'); const sc = []; for (let k = 0; k < 49; k++) if (S.tok[k] && S.tok[k].sym === 'A') sc.push(k); if (sc.length) streamWin(sc.map(k => ({ L: { root: k, depth: { [k]: 0 }, maxD: 0 }, w: { cells: [k] } })), 3); }
@@ -1471,7 +1521,7 @@ const RG_RUN = () => {
   async function doMore(e, ctx) {
     const add = Number(e.spins) || 0;
     S.left = Number(e.left) || S.left + add; showLeft();
-    for (let k = 0; k < 49; k++) { const tk = S.tok[k]; if (tk && tk.sym === 'A') { pulseRing(k, '#ff9ec0', 900); spin(tk, 1, 700); burst(...cellXY(k), 10, { cols: ['#ffd0e0', '#ffe9a8'], grav: 0 }); } }
+    for (let k = 0; k < 49; k++) { const tk = S.tok[k]; if (tk && tk.sym === 'A') { pulseRing(k, '#ff9ec0', 900); if (!playClip(tk, 550, 0, true)) spin(tk, 1, 700); burst(...cellXY(k), 10, { cols: ['#ffd0e0', '#ffe9a8'], grav: 0 }); } }
     el.plus.innerHTML = `<b>+${add}</b> free spins`; el.plus.classList.remove('on'); void el.plus.offsetWidth; el.plus.classList.add('on');
     el.spinsBox.classList.remove('pop'); void el.spinsBox.offsetWidth; el.spinsBox.classList.add('pop');
     Sfx.more(); wiz('cheer');
@@ -1786,7 +1836,7 @@ const RG_RUN = () => {
   const playBtn = document.getElementById('lzIntroPlay');
   // the heavier extras (the wizard's cheer and suspense clips, the full-turn symbol strips) load once the first round is
   // over, so the first load (up to the end of the first round, standard: 8 MB) stays light; a fallback 30 s after PLAY
-  if (playBtn) playBtn.addEventListener('click', () => setTimeout(loadLater, 30000));
+  if (playBtn) playBtn.addEventListener('click', () => { setTimeout(loadClips, 1200); setTimeout(loadLater, 30000); });   // the win clips (1.3 MB) right away: the first win should already laugh
   if (playBtn) { const sync = () => playBtn.setAttribute('data-label', LZ.params && LZ.params.replay && /^play$/i.test(playBtn.textContent.trim()) ? 'START REPLAY' : playBtn.textContent.trim()); sync(); new MutationObserver(sync).observe(playBtn, { childList: true, characterData: true, subtree: true }); }
   const actBtn = document.getElementById('lzAction');
   if (actBtn && window.LZ && LZ.state) {
