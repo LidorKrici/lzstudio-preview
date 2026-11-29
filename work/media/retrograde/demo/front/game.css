@@ -1089,3 +1089,46 @@ body.lz-is-replay #lzApp.rg-barB .lz-panel .lz-amount{display:none!important}
 /* Lidor: "longer, reaching down": the plates keep their painted proportions (a taller plate distorted the art) and stand
    further apart, reaching down towards the bar */
 #lzApp.rg-barB .rg-side.in-col.stack .lz-feats:not([hidden]){gap:clamp(44px,8vh,80px)!important}
+
+/* 2026-11-29 (v3): the RTP / time / net line sat on the wizard's hat, faded (opacity .85, dim gold, no plate) and hard
+   to read. One dark plate behind the line, full opacity, brighter text. Hidden when no tag is shown (jurisdiction). */
+#lzApp.rg-barB .rg-brand .lz-tags{opacity:1!important;gap:0;margin-top:2px!important;padding:2px 6px;border-radius:999px;background:rgba(6,9,26,.82);border:1px solid rgba(214,180,110,.4);box-shadow:0 2px 10px rgba(0,0,0,.65)}
+#lzApp.rg-barB .rg-brand .lz-tags:not(:has(.lz-tag:not([hidden]))){display:none}
+#lzApp.rg-barB .rg-brand .lz-tag{color:#f3e2b4!important;padding:2px 6px!important;font-size:clamp(12px,2vh,15px)!important}
+
+/* 2026-11-29 (Lidor: "measure and fix"): text sizes, standard item 7 (nothing under 16px at 1024x576, under 12px at
+   400x225). Measured with tools/text-sizes.mjs: 15 texts were under at 1024x576. The labels still go through fitSide,
+   which only shrinks one that would not fit its box. */
+@media (min-aspect-ratio:1/1) and (min-height:331px){
+  #lzApp.rg-barB .rg-brand .lz-tag{font-size:clamp(16px,2.8vh,18px)!important}
+  #lzApp.rg-barB .lz-wallet b{font-size:clamp(17px,3vh,28px)!important}
+  #lzApp.rg-barB .lz-panel .lz-amount b{font-size:clamp(17px,3vh,24px)!important}
+  .rg-acap{font-size:max(16px,calc(var(--k)*3.8))!important}
+  .lz-app[data-game="retrograde"] .lz-modes b{font-size:clamp(16px,2.8vh,20px)!important}
+  .lz-app[data-game="retrograde"] .lz-modes small{font-size:clamp(16px,2.8vh,18px)!important}
+  #lzApp .rg-side.in-col .lz-feat[data-mode="eclipse"] span,#lzApp .rg-side.in-col .lz-feat[data-mode="retro"] span{font-size:clamp(17px,3vh,26px)!important;letter-spacing:.05em!important;text-indent:.05em!important}
+  #lzApp .rg-side.in-col .lz-feat[data-mode="eclipse"] small,#lzApp .rg-side.in-col .lz-feat[data-mode="retro"] small{font-size:clamp(17px,3vh,22px)!important}
+  .rg-plq.in-bar .rg-totcap{font-size:max(16px,7cqh)!important;letter-spacing:.1em!important;text-indent:.1em!important}
+}
+@media (max-height:330px){
+  .rg-acap{font-size:12px!important;letter-spacing:.02em!important;text-indent:.02em!important}
+  #lzApp.rg-barB .lz-wallet b{font-size:12px!important}
+}
+/* the larger knob labels left TOTAL WIN too little room between the plus and turbo: tighter letter spacing */
+@media (min-aspect-ratio:1/1) and (min-height:331px){
+  .lz-app[data-game="retrograde"] .lz-modes b{letter-spacing:.06em!important}
+  .lz-app[data-game="retrograde"] .lz-modes small{letter-spacing:0!important}
+  .rg-plq.in-bar .rg-totcap{letter-spacing:.04em!important;text-indent:.04em!important}
+}
+@media (min-aspect-ratio:1/1) and (min-height:331px){ #lzApp.rg-barB .rg-bc{gap:clamp(8px,1.1vw,22px)} }
+/* Lidor 2026-11-29: "now it is too big for the frame": the TOTAL WIN caption and the knob labels back to proportions that
+   sit inside their frames (the amount leads, the caption is a quiet label). The 16px floor gives way here. */
+@media (min-aspect-ratio:1/1) and (min-height:331px){
+  .rg-plq.in-bar .rg-totcap{font-size:max(12px,7cqh)!important;letter-spacing:.16em!important;text-indent:.16em!important}
+  .lz-app[data-game="retrograde"] .lz-modes b{font-size:clamp(14px,2.4vh,20px)!important;letter-spacing:.1em!important}
+  .lz-app[data-game="retrograde"] .lz-modes small{font-size:clamp(12px,2vh,16px)!important}
+}
+/* Lidor 2026-11-29: the ECLIPSE / RETROGRADE labels sat high on the plate's enamel (measured on the photos: 6-7px above
+   the enamel's centre at 1024x576 and 1920x1080). Name and price move down onto the enamel's centre line. */
+#lzApp .lz-feat[data-mode="eclipse"] span,#lzApp .lz-feat[data-mode="retro"] span,
+#lzApp .lz-feat[data-mode="eclipse"] small,#lzApp .lz-feat[data-mode="retro"] small{translate:0 .3em}

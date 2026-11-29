@@ -1904,7 +1904,7 @@ const RG_RUN = () => {
           plq.classList.add('in-bar'); plq.style.width = '';
           requestAnimationFrame(() => {
             const plus = document.getElementById('lzPlus'), qk = quick && quick.parentNode === R ? quick : null; if (!plus) return;
-            const room = (qk ? qk.getBoundingClientRect().left : R.getBoundingClientRect().right) - plus.getBoundingClientRect().right - 36;
+            const room = (qk ? qk.getBoundingClientRect().left : R.getBoundingClientRect().right) - plus.getBoundingClientRect().right - 14;   // 2026-11-29: was 36; the 16px knob labels left TOTAL WIN too narrow
             const w = Math.round(clamp(Math.min(room, panel.clientHeight * 1.35 * 900 / 490), 120, 460));   // at most a little taller than the bar
             plq.style.width = w + 'px'; if (S.totalShown != null) fitTotal(api.winMoney(S.totalShown));
           });
