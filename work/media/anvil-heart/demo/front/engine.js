@@ -149,43 +149,79 @@ window.AH = (() => {
     const m = VM.clips[n]; if (vidBlocked || !m || VIDS[n]) return;
     const v = document.createElement('video');
     v.muted = true; v.defaultMuted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto'; v.loop = !!m.loop;
-    v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+    v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1';   // not fully invisible: Chrome may pause a video it cannot see
     v.addEventListener('error', () => { v.failed = true; });
     v.src = m.src; document.body.append(v); v.load(); VIDS[n] = v;
+  }
+  // the clips that load later come one after another, most important first (30.11, Lidor: stutters after the first round,
+  // when 21 videos started loading and opening at once)
+  // three at a time, the next one as soon as a clip can show its first frame (01.12, Lidor: one by one, each waiting until it
+  // could play through, took too long)
+  const LQ = []; let lqOn = 0;
+  function queueLoad(n) { if (VIDS[n] || LQ.includes(n)) return; LQ.push(n); pump(); }
+  function pump() {
+    while (lqOn < 3 && LQ.length) {
+      const n = LQ.shift(); if (VIDS[n]) continue;
+      vidLoad(n); const v = VIDS[n]; if (!v) continue;
+      lqOn++; let done = false;
+      const next = () => { if (done) return; done = true; lqOn--; setTimeout(pump, 60); };
+      v.addEventListener('loadeddata', next, { once: true }); v.addEventListener('error', next, { once: true }); setTimeout(next, 2000);
+    }
   }
   const vidOK = n => !vidBlocked && VIDS[n] && !VIDS[n].failed && VIDS[n].readyState >= 2;
   // A character drawn from its alpha-packed clips. o.idle: a clip that loops whenever nothing else plays (the cook);
   // without it the character shows o.still between clips (the faces). act(clip, rate, stopAt) resolves when the clip
   // ends, or at stopAt seconds into it.
+  // ONE WebGL context for every actor (29.11): with a clip for every symbol there were 23 contexts, past the browser's
+  // ~16, and the oldest were lost. The shared context unpacks a frame (colour over alpha); each actor keeps a plain 2D
+  // canvas with its own copy, which is what the game draws.
+  let SH = null;
+  function shared() {
+    if (SH !== null) return SH;
+    SH = false;
+    const chars = Object.values(VM.chars); if (!chars.length) return SH;
+    const W = Math.max(2, ...chars.map(c => c.w)), H = Math.max(2, ...chars.map(c => c.h));
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true });
+    if (!gl) return SH;
+    const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); return x; };
+    const pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p;varying vec2 uv;void main(){uv=p;gl_Position=vec4(p.x*2.-1.,1.-p.y*2.,0.,1.);}'));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec2 uv;uniform sampler2D t;void main(){vec3 c=texture2D(t,vec2(uv.x,uv.y*.5)).rgb;float a=texture2D(t,vec2(uv.x,.5+uv.y*.5)).r;gl_FragColor=vec4(min(c,vec3(a)),a);}'));
+    gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return SH;
+    gl.useProgram(pr);
+    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    const lp = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
+    const tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.clearColor(0, 0, 0, 0);
+    SH = { cv, gl, H };
+    return SH;
+  }
+  // unpack the video's current frame at w x h (the bottom-left corner of the shared canvas) and copy it into ctx
+  function unpack(v, w, h, ctx) {
+    const S = shared(); if (!S) return false;
+    const gl = S.gl;
+    gl.viewport(0, 0, w, h);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v);
+    gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (ctx) { ctx.clearRect(0, 0, w, h); ctx.drawImage(S.cv, 0, S.H - h, w, h, 0, 0, w, h); }
+    return true;
+  }
   function makeActor(cname, o = {}) {
     const C = VM.chars[cname];
     const F = { name: '', loop: false, queue: null, vid: null, fresh: false, cv: null, gl: null, ready: false, C, done: null, stopAt: 0 };
-    if (C && !vidBlocked) {
+    if (C && !vidBlocked && shared()) {
       const cv = document.createElement('canvas'); cv.width = C.w; cv.height = C.h;
-      const gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true });
-      if (gl) {
-        const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
-        const pr = gl.createProgram();
-        gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p;varying vec2 uv;void main(){uv=p;gl_Position=vec4(p.x*2.-1.,1.-p.y*2.,0.,1.);}'));
-        gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec2 uv;uniform sampler2D t;void main(){vec3 c=texture2D(t,vec2(uv.x,uv.y*.5)).rgb;float a=texture2D(t,vec2(uv.x,.5+uv.y*.5)).r;gl_FragColor=vec4(min(c,vec3(a)),a);}'));
-        gl.linkProgram(pr);
-        if (gl.getProgramParameter(pr, gl.LINK_STATUS)) {
-          gl.useProgram(pr);
-          const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-          const lp = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
-          const tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx);
-          for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-          gl.viewport(0, 0, C.w, C.h); gl.clearColor(0, 0, 0, 0);
-          F.cv = cv; F.gl = gl;
-          Object.keys(VM.clips).filter(n => VM.clips[n].char === cname && !(o.skip || []).includes(n) && !(o.later || []).includes(n)).forEach(vidLoad);
-          F.loadLater = () => (o.later || []).forEach(vidLoad);
-        }
-      }
+      F.cv = cv; F.ctx = cv.getContext('2d'); F.gl = true;   // F.gl: this actor can play its clips
+      Object.keys(VM.clips).filter(n => VM.clips[n].char === cname && !(o.skip || []).includes(n) && !(o.later || []).includes(n)).forEach(vidLoad);
+      F.loadLater = () => (o.later || []).forEach(queueLoad);
     }
     const upload = v => {
-      try { F.gl.texImage2D(F.gl.TEXTURE_2D, 0, F.gl.RGB, F.gl.RGB, F.gl.UNSIGNED_BYTE, v); }
+      try { unpack(v, C.w, C.h, F.ctx); }
       catch (e) { vidBlocked = true; return false; }
-      F.gl.clear(F.gl.COLOR_BUFFER_BIT); F.gl.drawArrays(F.gl.TRIANGLE_STRIP, 0, 4); F.ready = true; return true;
+      F.ready = true; return true;
     };
     F.play = (n, loop = false, rate = 1, from = 0) => {
       F.fadeAt = null;
@@ -195,9 +231,10 @@ window.AH = (() => {
         const o = F.old.getContext('2d'); o.clearRect(0, 0, F.old.width, F.old.height); o.drawImage(F.cv, 0, 0); F.fadeAt = performance.now();
       }
       if (F.vid && F.vid !== VIDS[n]) F.vid.pause();
-      const v = VIDS[n]; F.name = n; F.loop = loop; F.vid = v; F.fresh = true;
+      const v = VIDS[n]; F.name = n; F.loop = loop; F.vid = v; F.fresh = true; F.lastT = -1; F.lastMove = performance.now(); F.kick = 0;
       v.loop = loop; v.playbackRate = Math.max(.5, Math.min(4, rate));
-      try { v.currentTime = from; } catch (e) { /* not seekable yet */ }
+      // a clip that ended was already wound back to its start (below): no seek now, so it starts on this very frame (Lidor 29.11)
+      try { if (Math.abs(v.currentTime - from) > .02) v.currentTime = from; } catch (e) { /* not seekable yet */ }
       v.play().catch(() => {});
       return true;
     };
@@ -216,7 +253,7 @@ window.AH = (() => {
       const done = () => {
         if (ok) return; ok = true;
         if (F.vid) { F.warming = false; return res(); }      // the game took the actor meanwhile: leave its clip alone
-        try { if (v.readyState >= 2) { F.gl.texImage2D(F.gl.TEXTURE_2D, 0, F.gl.RGB, F.gl.RGB, F.gl.UNSIGNED_BYTE, v); F.gl.drawArrays(F.gl.TRIANGLE_STRIP, 0, 4); } } catch (x) { /* blocked: the clip falls back later */ }
+        try { if (v.readyState >= 2) unpack(v, C.w, C.h, null); } catch (x) { /* blocked: the clip falls back later */ }
         v.pause(); try { v.currentTime = 0; } catch (x) { /* fine */ }
         F.warming = false; res();
       };
@@ -229,9 +266,24 @@ window.AH = (() => {
       if (!F.gl) return;
       if (!F.vid) { if (o.idle && vidOK(o.idle)) F.play(o.idle, true); return; }
       const v = F.vid, m = VM.clips[F.name];
+      // a clip the browser stopped by itself (it happens to hidden videos): nudge it once, then let it go, so the actor is
+      // never left 'busy' forever and the board keeps moving (Lidor 30.11: 'sometimes they move and sometimes not')
+      if (!F.loop && !v.seeking) {
+        const now = performance.now();
+        // only a clip the browser PAUSED counts as stuck: one that is waiting for its data keeps its place (01.12, Lidor: clips were
+        // cut in the middle, because a short wait for data looked like a stuck clip)
+        // a clip that does not move on: paused for 1 s, or waiting for data for 2.5 s. Before (01.12) a clip that waited forever
+        // was never let go, stayed 'busy', and with the limit of 4 clips at once the board slowly stopped moving (Lidor)
+        if (v.currentTime !== F.lastT) { F.lastT = v.currentTime; F.lastMove = now; }
+        else if (now - F.lastMove > (v.paused ? 1000 : 2500)) {
+          if (!F.kick) { F.kick = 1; F.lastMove = now; v.play().catch(() => {}); }
+          else { v.pause(); try { v.currentTime = 0; } catch (e) { /* fine */ } F.vid = null; F.name = ''; F.ready = false; F.stopAt = 0; finish(); return; }
+        }
+      }
       if (!F.loop && (v.ended || (m && v.currentTime >= m.dur - .04) || (F.stopAt && v.currentTime >= F.stopAt))) {
         if (F.stopAt && v.readyState >= 2) upload(v);
-        if (o.idle) F.play(o.idle, true); else { v.pause(); F.vid = null; F.name = ''; if (!F.stopAt) F.ready = false; }
+        if (o.idle) F.play(o.idle, true); else { v.pause(); F.vid = null; F.name = ''; if (!F.stopAt) { F.ready = false; F.endAt = performance.now(); } }
+        if (v !== F.vid) { try { v.pause(); v.currentTime = 0; } catch (e) { /* fine */ } }   // wound back now, ready for its next play
         F.stopAt = 0; finish(); return;
       }
       if (v.readyState >= 2 && !v.seeking && (F.fresh || !v.paused)) { if (upload(v)) F.fresh = false; }
@@ -239,10 +291,12 @@ window.AH = (() => {
     F.pause = on => { if (F.vid) { if (on) F.vid.pause(); else F.vid.play().catch(() => {}); } };
     // the image to draw this frame (the video canvas, or the still rest pose)
     F.image = () => (F.gl && F.ready ? F.cv : (o.still ? IMG[o.still] : null));
-    F.hold = () => { F.ready = false; };   // back to the still (after a clip stopped on its last useful frame)
+    F.hold = () => { F.ready = false; };
+    // just after a clip ended: its last frame, fading out over the painted picture (no jump back to the picture: Lidor 30.11)
+    F.fadeOut = (ms = 220) => { if (!F.endAt || F.ready || !F.cv) return 0; const t = (performance.now() - F.endAt) / ms; return t >= 1 ? 0 : 1 - t; };   // back to the still (after a clip stopped on its last useful frame)
     // the previous clip's last frame while the 70 ms crossfade runs (alpha 1 -> 0), else null
     F.oldImage = () => null;
-    F.oldImageFade = () => { if (!F.old || F.fadeAt == null) return null; const t = (performance.now() - F.fadeAt) / 70; if (t >= 1) { F.fadeAt = null; return null; } return { img: F.old, a: 1 - t }; };
+    F.oldImageFade = () => { if (!F.old || F.fadeAt == null) return null; const t = (performance.now() - F.fadeAt) / (o.fade || 70); if (t >= 1) { F.fadeAt = null; return null; } return { img: F.old, a: 1 - t }; };
     return F;
   }
   return { load, img, IMG, E, tween, killTweens, stepTweens, spawn, stepParts, drawParts, clearParts, draw, number, textWidth, makeActor, vidOK: n => vidOK(n), TAU,

@@ -59,7 +59,7 @@
     });
   }
   const TILE = { J: 'tile-red', I: 'tile-amber', H: 'tile-blue', G: 'tile-green', F: 'tile-violet', E: 'tile-iron' };
-  const ANIM = 'JIHGFESZ';                                       // (the wild now has its word on it, so its old clip stays off)                                      // symbols with their own win clip (tools/build-video.mjs)
+  const ANIM = 'JIHGFESZWabcdRPKQXTNM';   // 29.11, after Stake's 'too static': every symbol has its own clip now (lows, specials, the wild with its word)                                       // (the wild now has its word on it, so its old clip stays off)                                      // symbols with their own win clip (tools/build-video.mjs)
   const imgOf = t => { const s = symOf(t); if (s) return 's-' + s; if (t[0] === 'R') return 's-R'; return 's-' + t; };
   // the cells a Spark (2x2) or Golden Spark (3x3) covers, kept inside the board (the same rule as math/game.mjs)
   function sparkBlocks(cols, rws) {
@@ -80,13 +80,30 @@
   let api = null, cv = null, c = null, W = 0, H = 0, DPR = 1, L = null, last = 0, T = 0;
   let busy = false, hurry = false, roundCtx = null, quick = false, smith = null, eagleA = null;
   const symA = {};                                                 // the symbols' win clips (alpha video), one player per symbol
-  const symPlay = k => { const a = symA[k]; if (a && !a.busy()) a.play('sym' + k + '-win', false, 1.5); };
+  // clips that were cut short (the model's beam and rings) play slower, so they still last (Lidor 01.12: 'the purple one is too fast')
+  const SLOW = {};   // (01.12: the cuts are off for now, Lidor wants to see the whole clips)
+  // at most 4 symbol clips decode at once: on Copper Mountain's tall board many kinds win together, and with the smith's clip the
+  // video decoder fell behind and the smith stuttered (Lidor 01.12)
+  const symPlay = (k, rate = 1.5) => { const a = symA[k]; if (!a || a.busy()) return; if (Object.entries(symA).filter(([q, x]) => !LOOPK.includes(q) && x.busy() && x.vid && !x.vid.paused).length >= 4) return; /* only clips that really play count */ a.play('sym' + k + '-win', false, rate * (SLOW[k] || 1)); };
+  // the winning cells' burst: one of three painted explosions, at random (Lidor 01.12); only those already loaded are picked
+  const BURSTS_ALL = ['seq-burst', 'seq-burst2', 'seq-burst3'];
+  let BURSTS = ['seq-burst'];
+  let clipsAsked = false, restEnd = 0;
+  function loadClips() { if (clipsAsked) return; clipsAsked = true; if (S.loadBase) S.loadBase(); if (eagleA && eagleA.loadLater) eagleA.loadLater(); if (smith && smith.loadLater) smith.loadLater();   /* the eagle first: before its clip loaded it flew as a stiff picture (Lidor 01.12) */ for (const k in symA) if (symA[k].loadLater) symA[k].loadLater(); R.load(['seq-burst', 'seq-burst2', 'seq-burst3', 'seq-molten', 'seq-spark', 'seq-steam', 'seq-ice', 'fx-steam', 'fx-aurora'].filter(n => A[n])).then(() => { BURSTS = BURSTS_ALL.filter(n => R.img(n)); }); }
+  // a win: the clip starts at its peak and always plays, even over a rest clip (01.12, Lidor: 'they barely work'). The winning
+  // cells melt about half a second after the win shows, and the new clips start from the still pose, so from the start of the
+  // clip a win only ever showed its first, still, half second
+  const symWin = k => { const a = symA[k], m = window.AH_VID && AH_VID.clips['sym' + k + '-win']; if (!a || !m || !R.vidOK('sym' + k + '-win')) return; a.play('sym' + k + '-win', false, 1.4, m.dur * .28); };
+  const LOOPK = 'bdac';                                            // the iron plaques replay on their own (Lidor 01.12)
+  const LOOPGAP = { b: 0, d: 1200, a: 2500, c: 4000 };          // ms between the end of a clip and its next start: purple most, then red, blue, green
+  const kOf = t => t && t[0] === 'R' ? 'R' : t;                    // the clip of a token (every rune shares one)
+  const playing = t => { const a = symA[kOf(t)]; return !!(a && a.busy()); };
   let model = Array.from({ length: REELS }, () => []);              // model[reel][row], row 0 = bottom
   let rows = new Array(REELS).fill(4), viewRows = 4;
   let cells = Array.from({ length: REELS }, () => []);              // the drawn cells: { t, y, a, k, hl, rot }
   const st = { kind: null, heat: 0, lv: 0, song: null, spots: null, songPop: {} };
   const scene = {
-    bg: 'bg-wide', bg2: null, bgA: 0, banner: {}, shake: 0, flash: 0, dark: 0, kick: 0, labels: [], flyers: [], title: null,
+    bg: 'bg-wide', bg2: null, bgA: 0, banner: {}, shake: 0, flash: 0, dark: 0, kick: 0, labels: [], flyers: [], flips: [], title: null,
     total: 0, totalShow: false, totalPop: 1, spins: 0, spinNow: 0, eagle: null, aurora: null, tint: null, tintA: 0, heatPop: 1, rock: null,
   };
   const pop = (o, k = 1.15, key = 'sx', key2 = 'sy') => { o[key] = k; o[key2] = 2 - k; R.tween(o, { [key]: 1, [key2]: 1 }, 380, R.E.elastic); };
@@ -171,7 +188,8 @@
       L.spins = { x: L.logo.x, y: L.logo.y + L.logo.w / 2.69 / 2 + H * .06, h: Math.max(14, Math.min(H * .045, sd * .16)) };
       L.side = { x: L.g.ox + L.g.ow + sd / 2, y: H * .5, w: Math.max(40, Math.min(sd - 12, L.cs * 1.8)) };
     } else if (land) {
-      const sh = Math.min(H * .8, (L.g.ox - W * .02) * 1.25);
+      const vm = window.AH_VID && AH_VID.chars && AH_VID.chars.smith, reach = vm ? vm.ay / vm.fig : 1.1;   // how far his clips reach above his feet, in figure heights
+      const sh = Math.min(H * .8, (L.g.ox - W * .02) * 1.25, H * .96 / reach);   // so the raised hammer stays on screen (Lidor 01.12)
       L.smith = { x: Math.max(sh * .3, L.g.ox * .5), y: H * .99, h: sh };
       L.logo = { x: L.g.ox * .5, y: H * .1, w: Math.min(L.g.ox * .86, H * .4) };
       L.title = { x: L.g.ix + IW / 2, y: L.g.iy + g.IH * .42, w: Math.min(W * .5, H * 1.0) };
@@ -262,6 +280,32 @@
     c.drawImage(a.image(), x - meta.ax * sc, y + h / 2 - meta.ay * sc, meta.w * sc, meta.h * sc);
     return true;
   }
+  // the clip's last frame fading out over the picture, just after it ended
+  function symVideoFade(key, x, y, w) {
+    const a = symA[key], meta = window.AH_VID && AH_VID.chars && AH_VID.chars['sym' + key], st0 = R.img('s-' + key);
+    const k = a && a.fadeOut ? a.fadeOut() : 0; if (!k || !meta || !st0) return;
+    const h = w * st0.height / st0.width, sc = h / meta.fig;
+    c.globalAlpha = k; c.drawImage(a.cv, x - meta.ax * sc, y + h / 2 - meta.ay * sc, meta.w * sc, meta.h * sc); c.globalAlpha = 1;
+  }
+  // the purple knot glows from within, stronger than its clip alone (Lidor 02.12: 'too weak'): only its violet pixels, added on
+  // top, swelling with the clip (peak in its middle) and breathing a little between plays
+  let knotMask = null;
+  function knotGlow(x, y, w) {
+    const im = R.img('s-b'); if (!im) return;
+    if (!knotMask) {
+      const cv2 = document.createElement('canvas'); cv2.width = im.width; cv2.height = im.height; const g2 = cv2.getContext('2d'); g2.drawImage(im, 0, 0);
+      const d = g2.getImageData(0, 0, cv2.width, cv2.height), p = d.data;
+      for (let i = 0; i < p.length; i += 4) { const v = Math.min(p[i], p[i + 2]) - p[i + 1]; const k = Math.max(0, Math.min(1, (v - 40) / 60)); p[i] = 255 * k; p[i + 1] = 90 * k; p[i + 2] = 255 * k; p[i + 3] = p[i + 3] * k; }
+      g2.putImageData(d, 0, 0); knotMask = cv2;
+    }
+    const a = symA.b, m = window.AH_VID && AH_VID.clips['symb-win'];
+    const ph = a && a.vid && m ? Math.min(1, a.vid.currentTime / m.dur) : 0, swell = Math.pow(Math.sin(Math.PI * ph), 1.4);
+    const k = .35 + .15 * Math.sin(T * 2.4) + 1.1 * swell;   // stronger (Lidor 02.12: 'more')
+    const h = w * im.height / im.width;
+    c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = Math.min(1, k); c.drawImage(knotMask, x - w / 2, y - h / 2, w, h); if (k > 1) { c.globalAlpha = Math.min(1, k - 1); c.drawImage(knotMask, x - w / 2, y - h / 2, w, h); }
+    if (swell > .05) { c.globalAlpha = .6 * swell; c.drawImage(knotMask, x - w * .54, y - h * .54, w * 1.08, h * 1.08); R.draw(c, 'fx-flash', x, y, w * 1.3, { alpha: .35 * swell, add: true }); }
+    c.restore();
+  }
   // a symbol fits inside its square: a tall picture (the golden maiden) is sized by its height, not its width
   const fitW = (name, s) => { const im = R.img(name); return im ? s * Math.min(1, im.width / im.height) : s; };
   function drawToken(t, x, y, s, o = {}) {
@@ -277,9 +321,12 @@
     }
     const big = t === 'Z' || t === 'S' ? 1.08 : 1;
     if (t === 'S' || t === 'W' || t === 'Z' || t[0] === 'R') R.draw(c, 'fx-flash', x, y, s * 1.5, { alpha: (o.alpha ?? 1) * (.3 + .12 * Math.sin(T * 4 + x * .01)), add: true });
-    const key = t[0] === 'R' ? null : t;
+    const key = kOf(t);
     const fw = fitW(imgOf(t), s * big);
-    if (!(o.anim && key && ANIM.includes(key) && (o.alpha ?? 1) > .9 && symVideo(key, x, y, fw))) R.draw(c, imgOf(t), x, y, fw, { alpha: o.alpha, rot: o.rot || 0 });
+    const vidOn = o.anim && key && ANIM.includes(key) && (o.alpha ?? 1) > .9 && symVideo(key, x, y, fw);
+    if (!vidOn) R.draw(c, imgOf(t), x, y, fw, { alpha: o.alpha, rot: o.rot || 0 });
+    if (!vidOn && o.fade && key && ANIM.includes(key) && (o.alpha ?? 1) > .9) symVideoFade(key, x, y, fw);
+    if (key === 'b' && (o.alpha ?? 1) > .9) knotGlow(x, y, fw);
     if (t[0] === 'R') R.number(c, 'x' + runeOf(t), x, y + s * .02, s * (runeOf(t) >= 100 ? .3 : .36), { alpha: o.alpha });
   }
   function drawBoard() {
@@ -304,18 +351,27 @@
       const hl = cells[x].some(cl => cl.hl > .01);
       if (hl) R.draw(c, 'fx-flash', g.ix + (x + .5) * g.cw, top + rh / 2, g.cw * 1.8, { alpha: .45 + .2 * Math.sin(T * 10), add: true });
       c.save(); c.beginPath(); c.rect(g.ix + x * g.cw, top - 4, g.cw, rh * p + 4); c.clip();
-      c.drawImage(im, g.ix + (x + .5) * g.cw - bw / 2, top + 2, bw, rh - 4);
+      // a reel taller than 4 rows (Copper Mountain) hangs two banners one over the other: one banner stretched over 8 rows smeared (Lidor, 30.11)
+      const nb = rows[x] > 4 ? 2 : 1, seg = (rh - 4) / nb;
+      for (let i = 0; i < nb; i++) c.drawImage(im, g.ix + (x + .5) * g.cw - bw / 2, top + 2 + i * seg, bw, seg);
       c.restore();
     }
+    const late = [];
+    const anyHl = cells.some(col => col.some(cl => cl.hl > .01));   // a win: the winners shine, the rest of the board steps back (standard 5.1)
     for (let x = 0; x < REELS; x++) for (const t of cells[x]) {
       if (full[x] && R.img('wild-reel') && (scene.banner[x] ?? 1) >= 1) continue;
       if (!t.t || t.a <= .01) continue;
-      const [px, py] = cellXY(x, t.y), breathe = busy ? 0 : Math.sin(T * 1.6 + x * .8 + t.y * 1.1) * cs * .015;
+      const [px, py] = cellXY(x, t.y), breathe = 0;   // 29.11 (Lidor): no bob at rest: it looked like floating, and it started with a jump after every round
       if (t.hl > .01) R.draw(c, 'fx-flash', px, py, cs * 1.6, { alpha: t.hl * (.55 + .25 * Math.sin(T * 12)), add: true });
       const k = t.k * (t.hl > .01 ? 1 + .06 * Math.sin(T * 14) : 1);
-      drawToken(t.t, px, py + breathe, cs * .9 * k, { alpha: t.a, rot: t.rot, anim: t.hl > .01 || t.t === 'S' || t.t === 'Z' });
+      const opts = { alpha: t.a * (anyHl && t.hl <= .01 ? .42 : 1), rot: t.rot, anim: t.hl > .01 || t.t === 'S' || t.t === 'Z' || (!anyHl && playing(t.t)), fade: t.hl > .01 || !anyHl };
+      // a symbol whose clip is playing and that sits still in its cell is drawn after the board's clip, so a lid or a wing that rises
+      // above the top row is not cut by the board's edge (Lidor 01.12: the Sampo lid)
+      if (opts.anim && (t.hl > .01 || !busy) && t.y > -.01 && t.y < viewRows - .99 && Math.abs(t.y - Math.round(t.y)) < .01 && playing(t.t))   /* only a winner or a symbol at rest: one leaving the board when a spin starts stays under the board's edge (Lidor 01.12: three knots floated above the board) */ { late.push([t.t, px, py + breathe, cs * .9 * k, opts]); continue; }
+      drawToken(t.t, px, py + breathe, cs * .9 * k, opts);
     }
     c.restore();
+    for (const a of late) drawToken(...a);
     if (st.spots) for (let x = 0; x < REELS; x++) for (let r = 0; r < st.spots[x].length; r++) if (st.spots[x][r]) {
       const [px, py] = cellXY(x, r);
       R.number(c, 'x' + st.spots[x][r], px + g.cw * .28, py - g.ch * .32, cs * .3);
@@ -475,7 +531,7 @@
     drawBoard();
     R.drawParts(c, 1);
     drawAurora(); drawSide(); drawSpins(); drawTotal();
-    drawFlyers(); drawEagle();
+    drawFlips(); drawFlyers(); drawEagle();
     R.drawParts(c, 2);
     drawLabels();
     c.restore();
@@ -500,7 +556,19 @@
   function burst(x, y, img = 'fx-spark', n = 8, size = 1, o = {}) {
     for (let q = 0; q < n; q++) { const a = Math.random() * TAU, v = (180 + Math.random() * 320) * size; R.spawn({ img, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120 * size, g: o.g ?? 700, w: L.cs * (o.w || .32) * size, rot: Math.random() * 6, vr: (Math.random() - .5) * 8, life: o.life || .7, fade: .35, add: o.add !== false, layer: 2 }); }
   }
-  function flash(x, y, size = 1, layer = 2) { R.spawn({ img: 'fx-flash', x, y, w: L.fw * size, s: .3, vs: 3, life: .3, fade: .2, add: true, layer }); }
+  // a painted frame-by-frame effect (art/prod/raw-seq-*.png: 12 frames in a strip) plays once where it is put (30.11, Lidor:
+  // 'low quality assets, the smoke': a single picture that only grew and faded read as cheap)
+  function flip(img, x, y, w, dur = .6, o = {}) { if (R.img(img)) { scene.flips.push({ img, x, y, w, t0: T, dur, add: !!o.add, rot: o.rot || 0, alpha: o.alpha ?? 1 }); return true; } return false; }
+  function drawFlips() {
+    scene.flips = scene.flips.filter(f => T - f.t0 < f.dur);
+    for (const f of scene.flips) {
+      const im = R.img(f.img); if (!im) continue;
+      const fw = im.width / 12, fr = Math.min(11, Math.floor((T - f.t0) / f.dur * 12)), h = f.w * im.height / fw;
+      c.save(); c.globalAlpha = f.alpha; if (f.add) c.globalCompositeOperation = 'lighter';
+      c.translate(f.x, f.y); c.rotate(f.rot); c.drawImage(im, fr * fw, 0, fw, im.height, -f.w / 2, -h / 2, f.w, h); c.restore();
+    }
+  }
+  function flash(x, y, size = 1, layer = 2) { flip('seq-spark', x, y, L.fw * size * 1.3, .5, { add: true, rot: Math.random() * 6 }); R.spawn({ img: 'fx-flash', x, y, w: L.fw * size, s: .3, vs: 3, life: .3, fade: .2, add: true, layer }); }
   function label(text, x, y, h, o = {}) {
     const l = { text, img: o.img, w: o.w || 0, x, y, h, s: .4, a: 1 };
     scene.labels.push(l);
@@ -541,6 +609,8 @@
       cells[x].forEach((t, r) => tw(t, { y: r }, (hurry ? 120 : 300) + slow * .5, R.E.out, (hurry ? 6 : 18) * r));
       await wait((hurry ? 40 : 95) + slow);
       S.emit('land', { col: x });
+      cells[x].forEach((t, r) => { if (t.t !== 'S') setTimeout(() => pop(t, 1.08, 'k', 'kk'), r * 18); });
+      new Set(model[x].map(kOf)).forEach(k => { if ('RPKQXTNMW'.includes(k)) symPlay(k, 1.3); });
       const n = model[x].filter(t => t === 'S').length;
       if (n) {
         embers += n; S.emit('scatter', { n: embers, col: x });
@@ -577,8 +647,9 @@
   }
   async function strikeIn(e) {
     S.emit('hammer');
-    const acted = smith && !smith.busy() ? smith.act('smith-strike', hurry ? 3 : 1.7) : null;
-    await wait(acted ? (hurry ? 250 : 1250) : 200);
+    // the strike is the big celebration's swing (01.12): the old strike clip's hammer left the video frame and was cut (Lidor)
+    const acted = smith && !smith.busy() ? smith.act('smith-strike', hurry ? 3.4 : 2) : null;
+    await wait(acted ? (hurry ? 250 : 1450) : 200);
     scene.shake = 16; scene.flash = .35; scene.kick = 1; tw(scene, { kick: 0 }, 380, R.E.out);
     for (const [x, r] of e.at) {
       const [px, py] = cellXY(x, r), cl = cells[x][r];
@@ -588,26 +659,28 @@
     await wait(hurry ? 80 : 260);
   }
   async function iceIn(e) {
-    S.emit('ice');
+    S.emit('ice'); symPlay('M');
     for (let x = 0; x < REELS; x++) model[x].forEach((t, r) => {
       if (t !== 'M') return;
       const [px, py] = cellXY(x, r), cl = cells[x][r];
-      burst(px, py, 'fx-ice', 12, 1, { add: false, g: 900 }); flash(px, py, 1);
+      // the ice forms and shatters frame by frame (01.12, Lidor: the static ice shard picture read as cheap); a few shards still fly
+      if (flip('seq-ice', px, py, L.cs * 1.7, hurry ? .4 : .75)) burst(px, py, 'fx-ice', 4, .8, { add: false, g: 900 }); else burst(px, py, 'fx-ice', 12, 1, { add: false, g: 900 });
+      flash(px, py, 1);
       cl.t = e.s; model[x][r] = e.s; pop(cl, 1.3, 'k', 'kk');
     });
     await wait(hurry ? 120 : 420);
   }
   async function quenchIn(e) {
-    S.emit('quench');
+    S.emit('quench'); symPlay('T');
     const gone = new Set();
     for (let x = 0; x < REELS; x++) model[x].forEach((t, r) => { if (t === 'T' || LOWS.includes(symOf(t))) gone.add(x * 16 + r); });
-    for (const k of gone) { const x = k >> 4, r = k & 15, [px, py] = cellXY(x, r); R.spawn({ img: 'fx-steam', x: px, y: py, vy: -60, w: L.cs * 1.3, s: .5, vs: 1.2, life: .8, fade: .5, alpha: .9, layer: 2 }); tw(cells[x][r], { a: 0, k: 1.2 }, hurry ? 80 : 220, R.E.in); }
+    for (const k of gone) { const x = k >> 4, r = k & 15, [px, py] = cellXY(x, r); if (!flip('seq-steam', px, py - L.cs * .25, L.cs * 1.8, hurry ? .45 : .85)) R.spawn({ img: 'fx-steam', x: px, y: py, vy: -60, w: L.cs * 1.3, s: .5, vs: 1.2, life: .8, fade: .5, alpha: .9, layer: 2 });   /* the steam billows frame by frame (Lidor 01.12) */ tw(cells[x][r], { a: 0, k: 1.2 }, hurry ? 80 : 220, R.E.in); }
     await wait(hurry ? 90 : 300);
     refill(gone, dec(e.add));
     await wait(hurry ? 150 : 380);
   }
   async function auroraIn(e) {
-    S.emit('aurora');
+    S.emit('aurora'); symPlay('N');
     scene.aurora = { a: 0, y: 0 };
     await tw(scene.aurora, { a: 1, y: .5 }, hurry ? 150 : 500, R.E.out);
     for (let x = 0; x < REELS; x++) model[x].forEach((t, r) => {
@@ -620,7 +693,7 @@
     scene.aurora = null;
   }
   async function splitIn() {
-    S.emit('split');
+    S.emit('split'); symPlay('X');
     for (let x = 0; x < REELS; x++) {
       if (!model[x].includes('X')) continue;
       const rx = model[x].indexOf('X'), [hx, hy] = cellXY(x, rx);
@@ -636,7 +709,7 @@
     await wait(hurry ? 120 : 420);
   }
   async function pourIn() {
-    S.emit('pour');
+    S.emit('pour'); symPlay('P');
     for (let x = 0; x < REELS; x++) {
       const top = model[x].lastIndexOf('P'); if (top < 0) continue;
       const willFill = model[x].every((t, r) => r <= top ? (t === 'P' || isReg(t) || isDbl(t) || t === 'W') : t === 'W');
@@ -654,7 +727,7 @@
   }
   async function sparkIn() {
     const gold = model.some(col => col.includes('Q'));
-    S.emit(gold ? 'sparkGold' : 'spark');
+    S.emit(gold ? 'sparkGold' : 'spark'); symPlay('K'); if (gold) symPlay('Q');
     for (let x = 0; x < REELS; x++) model[x].forEach((t, r) => { if (t === 'K' || t === 'Q') { const [px, py] = cellXY(x, r); flash(px, py, t === 'Q' ? 2.4 : 1.6); burst(px, py, 'fx-spark', t === 'Q' ? 26 : 16, t === 'Q' ? 1.4 : 1.1); } });
     scene.shake = gold ? 18 : 10; scene.flash = gold ? .3 : .12;
     for (const [x, r] of sparkBlocks(model, rows)) {
@@ -682,8 +755,9 @@
     const gone = new Set();
     for (const w of wins) { w.cells = []; for (let x = 0; x < w.n; x++) model[x].forEach((t, r) => { if (t === w.s || t === DBL[w.s] || isWild(t)) { w.cells.push([x, r]); gone.add(x * 16 + r); } }); }
     for (const k of gone) cells[k >> 4][k & 15].hl = 1;
-    for (const w of wins) symPlay(w.s);
-    if ([...gone].some(k => isWild(model[k >> 4][k & 15]))) symPlay('W');
+    for (const w of wins) symWin(w.s);
+    if ([...gone].some(k => isWild(model[k >> 4][k & 15]))) symWin('W');
+    if ([...gone].some(k => model[k >> 4][k & 15][0] === 'R')) symWin('R');
     cascade++;
     const units = roundCtx ? roundCtx.units(e.win) : 0, x = roundCtx ? units / Math.max(1, roundCtx.amount) : 0;
     const rc = roundCtx ? roundCtx.cost : 1, bigX = 10 * Math.pow(rc, .588);
@@ -696,14 +770,16 @@
       label((w.m > 1 ? 'x' + w.m + ' ' : '') + money(roundCtx ? roundCtx.units(w.pay) : 0), px, py, L.cs * (w.m > 1 ? .42 : .34), { hold: 620 });
     }
     setTotal(roundCtx ? roundCtx.units(e.total) : 0); musicLevel();
-    if (x >= 2 && smith && !smith.busy()) smith.act('smith-cheer', 1.5);
-    await wait(hurry ? 180 : quick ? 160 : 480);
+    // he reacts to every win of a chain (30.11, Lidor: 'with many wins in a row he gets stuck': in a 19-win chain he stood in
+    // his rest loop for 18 s, because only wins of 2x and more made him cheer): a strike on the anvil, a cheer for the bigger ones
+    if (smith && !smith.busy()) smith.act(x >= 2 ? 'smith-cheer' : 'smith-strike', x >= 2 ? 1.5 : 2.2);
+    await wait(hurry ? 180 : quick ? 160 : 650);   // a little longer, so the clip's peak is seen before the cells melt
     if (e.capped) { await sampoMoment(); return; }
     // the winning cells melt in the forge
     for (const k of gone) {
       const cx = k >> 4, r = k & 15, cl = cells[cx][r], [px, py] = cellXY(cx, r);
       tw(cl, { k: 1.2, a: 0 }, hurry ? 80 : quick ? 120 : 200, R.E.in);
-      R.spawn({ img: 'fx-molten', x: px, y: py, w: L.cs * .9, s: .4, vs: 1.4, life: .45, fade: .25, add: true, layer: 2 });
+      if (!flip(BURSTS[(Math.random() * BURSTS.length) | 0], px, py, L.cs * 1.6, hurry ? .35 : .6) && !flip('seq-burst', px, py, L.cs * 1.6, hurry ? .35 : .6) && !flip('seq-molten', px, py - L.cs * .12, L.cs * 1.45, hurry ? .35 : .6))   /* the radial burst out of the symbol, no floor (Lidor 01.12) */ R.spawn({ img: 'fx-molten', x: px, y: py, w: L.cs * .9, s: .4, vs: 1.4, life: .45, fade: .25, add: true, layer: 2 });
       if (Math.random() < .6) R.spawn({ img: 'fx-spark', x: px, y: py, vx: (Math.random() - .5) * 260, vy: -160 - Math.random() * 200, g: 700, w: L.cs * .35, life: .6, add: true, layer: 2 });
     }
     scene.shake = Math.max(scene.shake, 3 + wins.length);
@@ -838,7 +914,7 @@
 
   /* ---------- The round ---------- */
   function resetStage() {
-    R.clearParts(); scene.flyers = []; scene.labels = []; scene.title = null; scene.eagle = null; scene.aurora = null; scene.screen = null; scene.banner = {};
+    R.clearParts(); scene.flips = []; scene.flyers = []; scene.labels = []; scene.title = null; scene.eagle = null; scene.aurora = null; scene.screen = null; scene.banner = {};
     scene.total = 0; scene.totalShow = false; scene.dark = 0; scene.flash = 0; scene.spins = 0; scene.spinNow = 0; scene.bg2 = null; scene.bgA = 0;
     st.kind = null; st.song = null; st.spots = null; st.heat = 0; st.lv = 0; cascade = 0; document.body.classList.remove('ah-fs');
     if (viewRows !== 4) { viewRows = 4; layout(); }
@@ -876,6 +952,8 @@
     S.level(0);
     ctx.setWin(ctx.winUnits);
     busy = false; document.body.classList.remove('ah-busy');
+    setTimeout(loadClips, 2000);   // in autoplay idle() never comes: the clips load after the first round anyway (Lidor 01.12: no animations in autoplay)
+    restEnd = performance.now();
     return { feature };
   }
 
@@ -902,7 +980,7 @@
   /* ---------- The win moment (from the mode's price, standard 3.3 and 7.1) ---------- */
   async function celebrate(units, x, cost, capped) {
     const TIERS = tiersFor(cost);
-    if (x < cost) { await wait(380); return; }                     // below the price: quiet
+    if (x < cost) { await wait(120); return; }   // the button is free again at once (Lidor 01.12: 'press faster after a round'); the effects play on                     // below the price: quiet
     let tier = -1; TIERS.forEach((t, k) => { if (x >= t) tier = k; });
     if (capped) tier = 3;
     if (tier < 0 && x >= 2 * cost) { await midWin(units); return; }
@@ -910,7 +988,7 @@
       S.emit('winS'); smithAct('smith-cheer', 1.6);
       burst(totalAt().x, totalAt().y, 'fx-spark', 10, 1);
       scene.totalPop = 1.4; tw(scene, { totalPop: 1 }, 600, R.E.elastic);
-      await wait(1100);
+      await wait(420);
       return;
     }
     // the big moment: the light is pulled in, the count climbs THROUGH the tiers (each lands with its own impact), the title
@@ -986,7 +1064,8 @@
     if (k >= 1) for (let q = 0; q < (first ? 6 : 10) + k * 3; q++) R.spawn({ img: 'fx-molten', x: x + (Math.random() - .5) * w * .9, y: y + w * .12, vx: (Math.random() - .5) * 60, vy: -160 - Math.random() * 220, w: L.fw * (.4 + Math.random() * .4), s: .6, vs: .8, life: .9 + Math.random() * .4, fade: .5, add: true, layer: 2 });
     if (k >= 2) for (let q = 0; q < 24; q++) { const a = q / 24 * TAU; R.spawn({ img: 'fx-spark', x, y, vx: Math.cos(a) * (first ? 700 : 420), vy: Math.sin(a) * (first ? 700 : 420), drag: .04, w: L.fw * .35, life: 1, fade: .5, add: true, layer: 2 }); }
     if (k >= 3) for (let q = 0; q < 5; q++) R.spawn({ img: 'fx-aurora', x: W * (.1 + q * .2), y: H * .15, vx: (Math.random() - .5) * 40, w: W * .4, s: .6, vs: .4, rot: (Math.random() - .5) * .5, life: 2, fade: 1, add: true, alpha: .8, layer: 0 });
-    if (!first) for (let q = 0; q < 6; q++) R.spawn({ img: 'fx-steam', x: x + (Math.random() - .5) * w, y: y + w * .1, vx: (Math.random() - .5) * 120, vy: -60 - Math.random() * 80, w: L.fw * .9, s: .5, vs: .9, life: 1.2, fade: .8, alpha: .4, layer: 2 });
+    if (!first && R.img('seq-spark')) for (let q = 0; q < 5; q++) setTimeout(() => flip('seq-spark', x + (Math.random() - .5) * w, y + (Math.random() - .5) * w * .3, L.fw * (1.2 + Math.random()), .6, { add: true, rot: Math.random() * 6 }), q * 90);
+    else if (!first) for (let q = 0; q < 6; q++) R.spawn({ img: 'fx-steam', x: x + (Math.random() - .5) * w, y: y + w * .1, vx: (Math.random() - .5) * 120, vy: -60 - Math.random() * 80, w: L.fw * .9, s: .5, vs: .9, life: 1.2, fade: .8, alpha: .4, layer: 2 });
   }
 
   /* ---------- The bar: one low row of carved wood and folk embroidery (adapted from Rock Chompers) ---------- */
@@ -1006,8 +1085,10 @@
     const wide = box('ah-pw', [$('lzWallet'), $('lzWinBox')]);
     const bet = box('ah-pb', [amt, box('ah-arrows', [$('lzPlus'), $('lzMinus')])]);
     // two rows (Lidor, 28.11): the controls on top, the balance strip under them
-    const C = replay ? box('ah-bc ah-row', [spin]) : box('ah-bc ah-row', [box('ah-top', [$('lzFast'), bet, $('lzAuto'), spin]), wide]);
+    // a replay has no play amount, turbo or autoplay, but the balance and win boxes stay in the page: the shell writes to them (smoke, 28.11)
+    const C = replay ? box('ah-bc ah-row', [box('ah-top', [spin]), wide]) : box('ah-bc ah-row', [box('ah-top', [$('lzFast'), bet, $('lzAuto'), spin]), wide]);
     panel.prepend(C);
+    if (replay) panel.append(bet);   // hidden: only .ah-bc shows in the panel
     app.classList.add('ah-app');
     const signs = box('ah-signs', []);
     document.querySelectorAll('.lz-feat').forEach(b => { b.classList.add('ah-sign'); signs.append(b); });
@@ -1138,7 +1219,7 @@
   ];
 
   /* ---------- Boot ---------- */
-  const LATER = ['bg-bellows', 'bg-song', 'bg-mountain', 'bg-grinds', 't-big', 't-mega', 't-epic', 't-legend', 'w-big', 'w-mega', 'w-epic', 'w-legend', 'panel', 'l-congrats', 'l-total', 'l-free', 'l-max', 'l-press', 'seq-crack', 'seq-molten', 'seq-spark', 'meter', 'smith-hd', 'wild-reel', 't-bellows', 't-song', 't-mountain', 't-grinds', 'eagle-hd'];
+  const LATER = ['bg-bellows', 'bg-song', 'bg-mountain', 'bg-grinds', 't-big', 't-mega', 't-epic', 't-legend', 'w-big', 'w-mega', 'w-epic', 'w-legend', 'panel', 'l-congrats', 'l-total', 'l-free', 'l-max', 'l-press', 'seq-crack', 'seq-molten', 'seq-spark', 'seq-steam', 'seq-ice', 'seq-burst', 'seq-burst2', 'seq-burst3', 'meter', 'smith-hd', 'fx-steam', 'fx-aurora', 'wild-reel', 't-bellows', 't-song', 't-mountain', 't-grinds', 'bar', 'fx-ice', 'fx-molten'];   // eagle-hd loads with the first pictures (01.12: a stolen WILD flew with no eagle)   // bar: old art, not drawn any more; ice and molten: only after a special lands (the first load stays under 8MB, 28.11)
   if (innerWidth / Math.max(1, innerHeight) >= 1.15) LATER.push('bg-tall');   // the phone background only for a phone
   const ASSET_NAMES = Object.keys(A).filter(n => !LATER.includes(n));
   let laterP = null, idleOnce = false;
@@ -1172,9 +1253,49 @@
       const cel = document.createElement('div'); cel.className = 'ah-celeb'; cel.setAttribute('role', 'status'); cel.setAttribute('aria-live', 'polite'); stage.append(cel);
       buildBar(); buildIntro(introCards);
       await R.load(ASSET_NAMES);
-      smith = R.makeActor('smith', { idle: 'smith-idle', still: 'smith-still', later: ['smith-strike', 'smith-cheer', 'smith-upset', 'smith-big', 'smith-tense'] });
+      smith = R.makeActor('smith', { fade: 280, idle: 'smith-idle', still: 'smith-still', later: ['smith-strike', 'smith-cheer', 'smith-upset', 'smith-big', 'smith-tense'] });
+      // the Kling clips are 3 s long (the old ones 5 s): played at the old rates they looked rushed (Lidor 01.12), so every rate is 0.6x;
+      { const act0 = smith.act; smith.act = (n, rate = 1, ...rest) => act0(n, rate * .6, ...rest); }
       eagleA = R.makeActor('eagle', { later: ['eagle-swoop'] });
       for (const k of ANIM) symA[k] = R.makeActor('sym' + k, { later: ['sym' + k + '-win'] });
+      // at rest the symbols take turns (Lidor 29.11: 'not all of them all the time, with some order'): one symbol at a time,
+      // from the plaques up to the treasures and the specials, each plays its clip on all its cells, then a short pause
+      const ORDER = 'EFGHIJRPKQXTNMW';   // the four iron plaques loop on their own (below)
+      // the tree (d), the purple knot (b) and the green spiral (c) play almost in a loop: again 0.6 s after each ends (Lidor 01.12)
+      const idleSince = {};
+      setInterval(() => {
+        if (document.hidden) return;
+        const on = new Set(model.flat().map(kOf)), now = performance.now();
+        for (const k of LOOPK) {
+          const a = symA[k]; if (!a || !R.vidOK('sym' + k + '-win')) continue;
+          if (a.busy()) { idleSince[k] = 0; continue; }
+          if (!idleSince[k]) { idleSince[k] = now; continue; }
+          if (on.has(k) && now - idleSince[k] > LOOPGAP[k]) { idleSince[k] = 0; a.play('sym' + k + '-win', false, 1); }
+        }
+      }, 150);
+      let restKey = null, restAt = 0, restI = -1;
+      setInterval(() => {
+        if (busy || document.hidden) { restAt = performance.now(); return; }
+        if (performance.now() - restAt < 3000) return;   // a new kind every 3 s, in order (Lidor 30.11: 'nothing works here')
+        const on = new Set(model.flat().map(kOf));
+        for (let n = 1; n <= ORDER.length; n++) {
+          const k = ORDER[(restI + n) % ORDER.length];
+          if (on.has(k) && symA[k] && !symA[k].busy() && R.vidOK('sym' + k + '-win')) { restI = (restI + n) % ORDER.length; restKey = k; restAt = performance.now(); symPlay(k, 1.4); return; }
+        }
+      }, 250);
+      // a wave of light runs across the board at rest (Lidor 01.12): column by column, left to right, every cell lifts a little
+      // under a golden glint. Every 6.5 s; the symbols' own clips still wake one kind at a time, now every 3 s
+      let waveAt = 0;
+      setInterval(() => {
+        if (busy || document.hidden) return;
+        const now = performance.now();
+        if (now - restEnd < 1500 || now - waveAt < 6500) return;   // the first wave 1.5 s after a round (Lidor 01.12: quick players never saw it), then every 6.5 s
+        waveAt = now;
+        for (let x = 0; x < REELS; x++) setTimeout(() => {
+          if (busy) return;
+          cells[x].forEach((t, r) => { if (!t.t || t.a < .9) return; setTimeout(() => { pop(t, 1.07, 'k', 'kk'); const [px, py] = cellXY(x, r); R.spawn({ img: 'fx-flash', x: px, y: py, w: L.cs * 1.5, s: .4, vs: 1.4, life: .45, fade: .35, add: true, alpha: .55, layer: 2 }); }, r * 45); });
+        }, x * 140);
+      }, 250);
       // the first board: a calm one to look at before the first PLAY (no ways on it)
       const g0 = Array.from({ length: REELS }, (_, x) => Array.from({ length: 4 }, (_, r) => [...REG][(x * 3 + r * 7 + (x * r) % 4) % 10]));
       g0[2][1] = 'S'; g0[4][3] = 'R10';
@@ -1185,8 +1306,16 @@
     play,
     reset() { busy = false; document.body.classList.remove('ah-busy'); resetStage(); },
     // first load (fix #17): everything that is not needed for the first round comes after it, in steps
-    idle() { if (!idleOnce) { idleOnce = true; setTimeout(() => { if (smith && smith.loadLater) smith.loadLater(); for (const k in symA) if (symA[k].loadLater) symA[k].loadLater(); }, 6000); setTimeout(() => { S.loadRest(); if (eagleA && eagleA.loadLater) eagleA.loadLater(); }, 9000); setTimeout(later, 12000); } roundCtx = null; },
-    onStart() { S.wake(); S.loadFirst(); S.start(); S.ambience(true); setTimeout(() => { S.loadRest(); later(); }, 30000); },
+    idle() { if (!idleOnce) { idleOnce = true; setTimeout(loadClips, 2000);   // the clips 2 s after the first round (was 6 s; Lidor 29.11: they started late). Not at once: the first round stays within 8MB
+      // each clip is played once, unseen, while nothing happens: its decoder starts, so its first real play starts at once
+      const warmed = new Set(); let warming = false;
+      const warmTick = setInterval(() => {
+        if (warming || busy || document.hidden) return;
+        const k = Object.keys(symA).find(k => !warmed.has(k) && R.vidOK('sym' + k + '-win'));
+        if (!k) { if (warmed.size >= Object.keys(symA).length) clearInterval(warmTick); return; }
+        warmed.add(k); warming = true; symA[k].warm('sym' + k + '-win').then(() => { warming = false; });
+      }, 300); setTimeout(() => { S.loadRest(); if (eagleA && eagleA.loadLater) eagleA.loadLater(); }, 9000); setTimeout(later, 12000); } roundCtx = null; },
+    onStart() { S.wake(); S.loadFirst(); S.start(); S.ambience(true); for (const k of 'abcd') if (symA[k] && symA[k].loadLater) symA[k].loadLater();   /* the four iron plaques' clips at once (0.6 MB): the board moves from the first look (Lidor 01.12) */ setTimeout(() => { S.loadRest(); later(); }, 30000); },
     onSound(on) { if (on) { S.wake(); S.ambience(true); S.music(st.kind || 'base', 0); } },
     onMode() {},
   });

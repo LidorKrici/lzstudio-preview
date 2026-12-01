@@ -495,3 +495,7 @@ body.ah-fs .ah-app[data-lay="phone"] .ah-signs,body.ah-fs .ah-app[data-lay="phon
 .ah-app button:disabled{opacity:1!important;filter:none!important;cursor:default}
 body.ah-busy .ah-signs,body.ah-busy .ah-app .lz-modes,body.ah-busy #lzMinus,body.ah-busy #lzPlus{opacity:1!important}
 .ah-app .lz-modes button[aria-pressed="false"]:disabled{opacity:.5!important;filter:grayscale(.5) brightness(.8)!important}
+/* jurisdiction flags: the shell hides turbo and autoplay with [hidden]; the skin's display rules must not bring them back (smoke, 28.11) */
+.ah-app #lzFast[hidden],.ah-app #lzAuto[hidden]{display:none!important}
+/* while a bonus plays the buy cards and the fire modes step aside on every screen: the bonus' heat gauge stood over them (Lidor, 01.12) */
+body.ah-fs .ah-app .ah-signs,body.ah-fs .ah-app .lz-modes{visibility:hidden}

@@ -39,8 +39,8 @@ window.AHSound = (() => {
     events: {
       click:      [{ s: 'click', v: .55, r: 60, rate: 45 }],
       hover:      [{ s: 'hover', v: .3, r: 50, rate: 90 }],
-      betUp:      [{ s: 'bet_up', v: .55, p: a => Math.round(1200 * (a.level || 0)), rate: 50 }],
-      betDown:    [{ s: 'bet_down', v: .55, p: a => Math.round(1200 * (a.level || 0)), rate: 50 }],
+      betUp:      [{ s: 'bet_up', v: .6, p: a => Math.round(250 * (a.level || 0)), rate: 50 }],   // casino chips (Kenney, CC0); a small rise with the level only (01.12, Lidor)
+      betDown:    [{ s: 'bet_down', v: .6, p: a => Math.round(250 * (a.level || 0)), rate: 50 }],
       buyOpen:    [{ s: 'buy_open', v: .7, duck: .4 }],
       buyConfirm: [{ s: 'buy_confirm', v: .9, duck: .7 }],
       spin:       [{ s: 'whoosh', v: .5, r: 80, rate: 120 }],
@@ -154,16 +154,29 @@ window.AHSound = (() => {
   function loadFirst() {
     if (firstP) return firstP;
     if (!setup()) return Promise.resolve();
-    const want = Object.keys(MAN.files).filter(n => /^(mus_intro|mus_base_\d|amb_)/.test(n));
+    const want = Object.keys(MAN.files).filter(n => /^(mus_intro|mus_base_1|amb_)/.test(n));   // only the calm base layer first (01.12): the others join after the first round, in sync
     firstP = (coreP || Promise.resolve()).then(() => loadList(want, 2));
     return firstP;
   }
+  // the base layers that load after the first round (01.12): each joins the playing loop at the same point of the bar
+  let baseRestP = null;
+  function loadBase() { if (baseRestP || !setup()) return baseRestP; baseRestP = loadList(Object.keys(MAN.files).filter(n => /^mus_base_[2-9]/.test(n)), 2); return baseRestP; }
+  function attachLayer(n) {
+    if (!music || !ctx) return; const M = MAN.music[music.name]; if (!M) return;
+    const i = M.layers.indexOf(n); if (i < 0 || music.nodes[i] || !buffers[n]) return;
+    const t = ctx.currentTime + .05, pad = M.pad || 0, into = Math.max(0, t - music.start) % M.loopSeconds;
+    const src = ctx.createBufferSource(); src.buffer = buffers[n]; src.loop = true; if (pad) { src.loopStart = pad; src.loopEnd = pad + M.loopSeconds; }
+    const g = ctx.createGain(); g.gain.value = 0; src.connect(g); g.connect(bus.music); src.start(t, pad + into);
+    music.nodes[i] = { src, gain: g };
+    if (wantLevel > music.level && i <= wantLevel) setLevel(wantLevel);
+  }
   function onLoaded(n) {
+    if (/^mus_/.test(n)) attachLayer(n);
     if (wantMusic && (!music || music.name !== wantMusic) && setReady(wantMusic)) playMusic(wantMusic, wantLevel);   // a set that was asked for before it had loaded
     if (wantAmb && !amb && /^amb_/.test(n)) ambience(true);
     if (tense && !tense.node && n === 'tension_loop') tension(true);
   }
-  const setReady = name => { const M = MAN.music[name]; return M && M.layers.every(l => buffers[l]); };
+  const setReady = name => { const M = MAN.music[name]; return M && (name === 'base' ? !!buffers[M.layers[0]] : M.layers.every(l => buffers[l])); };   // base can start on its first layer (01.12)
 
   function duckFx(amount) {
     if (!bus || !amount) return;
@@ -216,11 +229,12 @@ window.AHSound = (() => {
     let start = t + .4;
     if (music) {
       const old = music, beat = 60 / old.bpm;
-      old.nodes.forEach(n => { n.gain.gain.cancelScheduledValues(t); n.gain.gain.setValueAtTime(n.gain.gain.value, t); n.gain.gain.linearRampToValueAtTime(0, t + 2); n.src.stop(t + 2.1); });
+      old.nodes.forEach(n => { if (!n) return; n.gain.gain.cancelScheduledValues(t); n.gain.gain.setValueAtTime(n.gain.gain.value, t); n.gain.gain.linearRampToValueAtTime(0, t + 2); n.src.stop(t + 2.1); });
       start = old.beat0 + Math.ceil((t + .05 + off - old.beat0) / beat) * beat - off;   // the new set's beat 1 lands on the old one's beat
     }
     const lv = Math.min(level, M.layers.length - 1);
     const nodes = M.layers.map((l, i) => {
+      if (!buffers[l]) return null;   // not loaded yet: attachLayer() adds it in sync
       // every music file holds pad seconds before and after the loop: it loops between pad and pad + loopSeconds
       const src = ctx.createBufferSource(); src.buffer = buffers[l]; src.loop = true;
       const pad = M.pad || 0; if (pad) { src.loopStart = pad; src.loopEnd = pad + M.loopSeconds; }
@@ -233,7 +247,8 @@ window.AHSound = (() => {
   }
   function nextBeat() { const beat = 60 / music.bpm, t = ctx.currentTime + .02; return Math.max(music.start, music.beat0 + Math.ceil((t - music.beat0) / beat) * beat); }
   function crossTo(level, when) {
-    music.nodes.forEach((n, i) => { const g = n.gain.gain; g.cancelScheduledValues(when); g.setValueAtTime(g.value, when); g.linearRampToValueAtTime(i === level ? 1 : 0, when + .2); });
+    while (level > 0 && !music.nodes[level]) level--;   // a layer still loading: the highest one there
+    music.nodes.forEach((n, i) => { if (!n) return; const g = n.gain.gain; g.cancelScheduledValues(when); g.setValueAtTime(g.value, when); g.linearRampToValueAtTime(i === level ? 1 : 0, when + .2); });
     music.level = level;
   }
   function setLevel(level) {
@@ -318,7 +333,7 @@ window.AHSound = (() => {
     get ok() { return !!getShell(); },
     wake() { setup(); },            // PLAY: the audio context exists now; fetches the core set only
     loadRest,                       // after the first spin: everything else, in batches of 4
-    loadFirst,                      // on PLAY: the intro, the base music and the ambience
+    loadFirst, loadBase,                      // on PLAY: the intro, the base music and the ambience
     emit, start, music: playMusic, level: setLevel, tension, hold, count, countEnd, ambience, pause, volumes,
     events: () => Object.keys(CFG.events),
     stats() { return { ctx: !!ctx, decoded: Object.keys(buffers).length, files: Object.keys(MAN.files).length, restAsked, music: music && music.name, level: music && music.level, voices, ext }; },
