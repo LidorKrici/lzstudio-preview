@@ -232,7 +232,7 @@ window.AH = (() => {
       }
       if (F.vid && F.vid !== VIDS[n]) F.vid.pause();
       const v = VIDS[n]; F.name = n; F.loop = loop; F.vid = v; F.fresh = true; F.lastT = -1; F.lastMove = performance.now(); F.kick = 0;
-      v.loop = loop; v.playbackRate = Math.max(.5, Math.min(4, rate));
+      v.loop = loop; v.playbackRate = 1;   // always the clip's own 30 fps (02.12, Lidor): any other rate breaks the even 60/30 cadence; F.hurry still speeds a skip
       // a clip that ended was already wound back to its start (below): no seek now, so it starts on this very frame (Lidor 29.11)
       try { if (Math.abs(v.currentTime - from) > .02) v.currentTime = from; } catch (e) { /* not seekable yet */ }
       v.play().catch(() => {});
@@ -240,7 +240,9 @@ window.AH = (() => {
     };
     const finish = () => { const d = F.done; F.done = null; if (d) d(); };
     // an action plays once, then the idle loop (or the still) takes over again
-    F.act = (n, rate = 1, stopAt = 0, from = 0) => new Promise(res => { finish(); if (!F.play(n, false, rate, from)) return res(false); F.stopAt = stopAt; F.done = () => res(true); });
+    F.act = (n, rate = 1, stopAt = 0, from = 0) => new Promise(res => { finish(); if (!F.play(n, false, rate, from)) return res(false); F.stopAt = stopAt; F.done = () => res(true);
+      // the idle loop waits at its first frame while the action plays, so going back to it needs no seek: no held frame, no jump (Lidor 02.12)
+      if (o.idle && VIDS[o.idle] && VIDS[o.idle] !== F.vid) { try { VIDS[o.idle].pause(); VIDS[o.idle].currentTime = 0; } catch (x) { /* fine */ } } });
     F.stop = () => { if (F.vid) F.vid.pause(); F.vid = null; F.name = ''; F.ready = false; finish(); };
     F.busy = () => F.warming || (!!F.vid && !F.loop);
     F.hurry = r => { if (F.vid && !F.loop) F.vid.playbackRate = Math.min(4, Math.max(F.vid.playbackRate, r)); };
@@ -286,7 +288,8 @@ window.AH = (() => {
         if (v !== F.vid) { try { v.pause(); v.currentTime = 0; } catch (e) { /* fine */ } }   // wound back now, ready for its next play
         F.stopAt = 0; finish(); return;
       }
-      if (v.readyState >= 2 && !v.seeking && (F.fresh || !v.paused)) { if (upload(v)) F.fresh = false; }
+      // only when the video shows a new frame (24 fps) instead of on every screen frame (60 fps): 2.5x less work per clip (02.12)
+      if (v.readyState >= 2 && !v.seeking && (F.fresh || (!v.paused && v.currentTime !== F.upT))) { if (upload(v)) { F.fresh = false; F.upT = v.currentTime; } }
     };
     F.pause = on => { if (F.vid) { if (on) F.vid.pause(); else F.vid.play().catch(() => {}); } };
     // the image to draw this frame (the video canvas, or the still rest pose)

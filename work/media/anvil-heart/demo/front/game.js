@@ -88,14 +88,16 @@
   // the winning cells' burst: one of three painted explosions, at random (Lidor 01.12); only those already loaded are picked
   const BURSTS_ALL = ['seq-burst', 'seq-burst2', 'seq-burst3'];
   let BURSTS = ['seq-burst'];
-  let clipsAsked = false, restEnd = 0;
+  let clipsAsked = false, restEnd = 0, slowAvg = 16, slowUntil = 0;
   function loadClips() { if (clipsAsked) return; clipsAsked = true; if (S.loadBase) S.loadBase(); if (eagleA && eagleA.loadLater) eagleA.loadLater(); if (smith && smith.loadLater) smith.loadLater();   /* the eagle first: before its clip loaded it flew as a stiff picture (Lidor 01.12) */ for (const k in symA) if (symA[k].loadLater) symA[k].loadLater(); R.load(['seq-burst', 'seq-burst2', 'seq-burst3', 'seq-molten', 'seq-spark', 'seq-steam', 'seq-ice', 'fx-steam', 'fx-aurora'].filter(n => A[n])).then(() => { BURSTS = BURSTS_ALL.filter(n => R.img(n)); }); }
   // a win: the clip starts at its peak and always plays, even over a rest clip (01.12, Lidor: 'they barely work'). The winning
   // cells melt about half a second after the win shows, and the new clips start from the still pose, so from the start of the
   // clip a win only ever showed its first, still, half second
-  const symWin = k => { const a = symA[k], m = window.AH_VID && AH_VID.clips['sym' + k + '-win']; if (!a || !m || !R.vidOK('sym' + k + '-win')) return; a.play('sym' + k + '-win', false, 1.4, m.dur * .28); };
-  const LOOPK = 'bdac';                                            // the iron plaques replay on their own (Lidor 01.12)
-  const LOOPGAP = { b: 0, d: 1200, a: 2500, c: 4000 };          // ms between the end of a clip and its next start: purple most, then red, blue, green
+  const symWin = k => { const a = symA[k], m = window.AH_VID && AH_VID.clips['sym' + k + '-win']; if (!a || !m || !R.vidOK('sym' + k + '-win')) return; if (!a.busy() && Object.values(symA).filter(x => x.busy() && x.vid && !x.vid.paused).length >= 5) return;   /* at most 5 symbol clips at once */ a.play('sym' + k + '-win', false, 1.4, m.dur * .28); };
+  const LOOPK = 'bdacJIHGFE';                                            // the iron plaques replay on their own (Lidor 01.12)
+  const LOOPGAP = { b: 0, d: 1200, a: 2500, c: 4000 };
+  // the six high symbols: each starts again 10 s after its last start (Lidor 02.12: 6, then 10), so the gap is 6 s minus its clip
+  for (const k of 'JIHGFE') { const m = window.AH_VID && AH_VID.clips['sym' + k + '-win']; LOOPGAP[k] = Math.max(600, 10000 - (m ? m.dur * 1000 : 4000)); }          // ms between the end of a clip and its next start: purple most, then red, blue, green
   const kOf = t => t && t[0] === 'R' ? 'R' : t;                    // the clip of a token (every rune shares one)
   const playing = t => { const a = symA[kOf(t)]; return !!(a && a.busy()); };
   let model = Array.from({ length: REELS }, () => []);              // model[reel][row], row 0 = bottom
@@ -441,10 +443,15 @@
         c.restore();
         R.draw(c, 'fx-flash', gx + gw / 2, fy, gw * 3 * scene.heatPop, { alpha: .45 + .2 * Math.sin(T * 8), add: true });
         c.drawImage(mt, mx - mw / 2, my - mh / 2, mw, mh);
+        // the upgrade ladder beside the tube: in the gap between the board and the tube if it fits, else on the tube's other side,
+        // never over the board's frame (Lidor 02.12: the symbols sat over the board's edge)
+        const bR = L.g.ox + L.g.ow + 6, tL = mx - mw / 2, tR = mx + mw / 2, gapL = tL - bR, gapR = W - tR - 6;
+        const isz = Math.min(mw * .5, gh / HEAT.length * .9, Math.max(gapL, gapR) * .92), ix = gapL >= gapR ? bR + gapL / 2 : tR + gapR / 2;
         for (let k = 0; k < HEAT.length; k++) {
           const on = k < st.lv, [from, to] = UPGRADE[k], py = gy + gh * (1 - (k + 1) / HEAT.length) + gh * .04;
-          R.draw(c, 's-' + (on ? to : from), mx - mw * .62, py, mw * .5, { alpha: on ? 1 : .5 });
-          if (on) R.draw(c, 'fx-flash', mx - mw * .62, py, mw * .7, { alpha: .35, add: true });
+          if (isz < 18) break;
+          R.draw(c, 's-' + (on ? to : from), ix, py, isz, { alpha: on ? 1 : .5 });
+          if (on) R.draw(c, 'fx-flash', ix, py, isz * 1.4, { alpha: .35, add: true });
         }
         return;
       }
@@ -516,6 +523,8 @@
     requestAnimationFrame(frame);
     if (document.hidden) { last = now; return; }
     const dt = Math.min(60, now - (last || now)); last = now; T += dt / 1000;
+    // a slow device (long frames for a while): the board's idle clips calm down, so the round itself stays smooth (02.12)
+    slowAvg = slowAvg * .97 + Math.min(100, dt) * .03; if (slowAvg > 28) slowUntil = now + 20000;
     R.stepTweens(dt); R.stepParts(dt);
     if (smith) smith.update(); if (eagleA) eagleA.update(); for (const k in symA) symA[k].update();
     if (!api.reduced && Math.random() < dt / 1000 * 2.2) ambientMote();
@@ -879,6 +888,7 @@
   async function triggerIn(e) {
     const K = KIND[e.kind];
     await ensure([K.title, K.bg, 'meter']);
+    loadClips();   // a bonus that lands: its clips load now
     S.emit('trigger', { kind: e.kind }); scene.flash = .7; scene.shake = 14; symPlay('S');
     for (let x = 0; x < REELS; x++) model[x].forEach((t, r) => { if (t === 'S') { const [px, py] = cellXY(x, r); cells[x][r].hl = 1; pop(cells[x][r], 1.4, 'k', 'kk'); burst(px, py, 'fx-spark', 14, 1.1); } });
     smithAct('smith-cheer', 1.2);
@@ -923,7 +933,7 @@
     roundCtx = ctx; busy = true; hurry = false; resetStage();
     document.body.classList.add('ah-busy');
     S.wake(); S.level(1); scene.mlv = 0;
-    if (COST[ctx.mode] >= 100) { S.emit('buyConfirm'); S.loadRest(); }
+    if (COST[ctx.mode] >= 100) { S.emit('buyConfirm'); S.loadRest(); loadClips(); }   // a bought bonus is long: its clips load at once (Lidor 02.12: started on THE BELLOWS, no animations)
     const kinds = events.filter(q => q.t === 'trigger').map(q => KIND[q.kind]);
     if (kinds.length) ensure(kinds.flatMap(k => [k.title, k.bg]));
     const cost = ctx.cost, feature = kinds.length > 0;
@@ -1253,30 +1263,32 @@
       const cel = document.createElement('div'); cel.className = 'ah-celeb'; cel.setAttribute('role', 'status'); cel.setAttribute('aria-live', 'polite'); stage.append(cel);
       buildBar(); buildIntro(introCards);
       await R.load(ASSET_NAMES);
-      smith = R.makeActor('smith', { fade: 280, idle: 'smith-idle', still: 'smith-still', later: ['smith-strike', 'smith-cheer', 'smith-upset', 'smith-big', 'smith-tense'] });
+      smith = R.makeActor('smith', { fade: 420, idle: 'smith-idle', still: 'smith-still', later: ['smith-strike', 'smith-cheer', 'smith-upset', 'smith-big', 'smith-tense'] });
       // the Kling clips are 3 s long (the old ones 5 s): played at the old rates they looked rushed (Lidor 01.12), so every rate is 0.6x;
-      { const act0 = smith.act; smith.act = (n, rate = 1, ...rest) => act0(n, rate * .6, ...rest); }
+
       eagleA = R.makeActor('eagle', { later: ['eagle-swoop'] });
       for (const k of ANIM) symA[k] = R.makeActor('sym' + k, { later: ['sym' + k + '-win'] });
       // at rest the symbols take turns (Lidor 29.11: 'not all of them all the time, with some order'): one symbol at a time,
       // from the plaques up to the treasures and the specials, each plays its clip on all its cells, then a short pause
-      const ORDER = 'EFGHIJRPKQXTNMW';   // the four iron plaques loop on their own (below)
+      const ORDER = 'RPKQXTNMW';   // the plaques and the high symbols loop on their own (below); the specials take turns
       // the tree (d), the purple knot (b) and the green spiral (c) play almost in a loop: again 0.6 s after each ends (Lidor 01.12)
       const idleSince = {};
       setInterval(() => {
         if (document.hidden) return;
         const on = new Set(model.flat().map(kOf)), now = performance.now();
+        if (performance.now() < slowUntil) return;   // a slow device: no idle loops for a while
+        if (busy) return;   // during a round the idle loops start no new clips: the wins and the smith get the decoder (Lidor 02.12: stutter with many animations)
         for (const k of LOOPK) {
           const a = symA[k]; if (!a || !R.vidOK('sym' + k + '-win')) continue;
           if (a.busy()) { idleSince[k] = 0; continue; }
-          if (!idleSince[k]) { idleSince[k] = now; continue; }
+          if (!idleSince[k]) { idleSince[k] = now + ('JIHGFE'.includes(k) ? Math.random() * 5000 : 0); continue; }   // the highs drift apart, so they never move all at once
           if (on.has(k) && now - idleSince[k] > LOOPGAP[k]) { idleSince[k] = 0; a.play('sym' + k + '-win', false, 1); }
         }
       }, 150);
       let restKey = null, restAt = 0, restI = -1;
       setInterval(() => {
         if (busy || document.hidden) { restAt = performance.now(); return; }
-        if (performance.now() - restAt < 3000) return;   // a new kind every 3 s, in order (Lidor 30.11: 'nothing works here')
+        if (performance.now() - restAt < (performance.now() < slowUntil ? 9000 : 3000)) return;   // a new kind every 3 s, in order (Lidor 30.11: 'nothing works here')
         const on = new Set(model.flat().map(kOf));
         for (let n = 1; n <= ORDER.length; n++) {
           const k = ORDER[(restI + n) % ORDER.length];
@@ -1315,7 +1327,7 @@
         if (!k) { if (warmed.size >= Object.keys(symA).length) clearInterval(warmTick); return; }
         warmed.add(k); warming = true; symA[k].warm('sym' + k + '-win').then(() => { warming = false; });
       }, 300); setTimeout(() => { S.loadRest(); if (eagleA && eagleA.loadLater) eagleA.loadLater(); }, 9000); setTimeout(later, 12000); } roundCtx = null; },
-    onStart() { S.wake(); S.loadFirst(); S.start(); S.ambience(true); for (const k of 'abcd') if (symA[k] && symA[k].loadLater) symA[k].loadLater();   /* the four iron plaques' clips at once (0.6 MB): the board moves from the first look (Lidor 01.12) */ setTimeout(() => { S.loadRest(); later(); }, 30000); },
+    onStart() { S.wake(); S.loadFirst(); S.start(); S.ambience(true); setTimeout(() => { if (!busy) loadClips(); }, 10000); /* 10 s after entering, if no round is playing then (a round in play loads them as it ends): loading in the middle of a round made it stutter (02.12) */ for (const k of 'abcd') if (symA[k] && symA[k].loadLater) symA[k].loadLater();   /* the four iron plaques' clips at once (0.6 MB): the board moves from the first look (Lidor 01.12) */ setTimeout(() => { S.loadRest(); later(); }, 30000); },
     onSound(on) { if (on) { S.wake(); S.ambience(true); S.music(st.kind || 'base', 0); } },
     onMode() {},
   });
