@@ -1,568 +1,263 @@
-/* HODL: front end. A hold-and-win round presented as a trading terminal.
- * The shell (lz-core.js) owns the wallet, controls, rules sheet and settlement. This file draws the stage and
- * plays back the events of a round. Nothing here decides a result: every token, value, effect and total
- * comes from the book's events (see math/game.mjs for the rules and their order). Everything random in this
- * file is cosmetic (spark directions, background drift). */
+/* HODL · Diamond Paws: front end. A hold-and-win round in a squirrel's hollow tree, in graphic-novel ink.
+ * The shell (lz-core.js) owns the wallet, controls, rules sheet and settlement; the shared LZ.Bar is the bet bar.
+ * This file places the painted pieces (front/assets, cut by tools/build-assets.mjs) and plays back the events of a
+ * round. Nothing on screen is drawn in code: every token, number, title, frame and spark is a painted image
+ * (Lidor, 2026-12-02). Nothing here decides a result: every token, value, effect and total comes from the book's
+ * events (see math/game.mjs for the rules and their order). Everything random in this file is cosmetic. */
 (() => {
   'use strict';
   const COLS = 5, ROWS = 4, CELLS = 20, CAP = 1000000;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const now = () => performance.now();
   const easeOut = t => 1 - Math.pow(1 - t, 3);
-  const C = { green: '#25e89a', amber: '#ffc24a', violet: '#a77bff', red: '#ff4d5e', blue: '#4a9bff', cyan: '#8be9ff', copper: '#ff9d5c', silver: '#e3edf5', gold: '#ffd24a', holo: '#c59bff' };
 
-  let api, stage, root, els = {}, cells = [], leds = [], meter = [], strip = [];
-  let tokens = new Array(CELLS).fill(null);     // what is drawn: { c, k, v, el, val, use, tier }
+  let api, stage, root, bar = null, els = {}, cells = [], leds = [];
+  let tokens = new Array(CELLS).fill(null);     // what is drawn: { c, k, v, el, val, pic, tier, grows }
   let model = new Array(CELLS).fill(0);         // the true value of every slot, straight from the events
   let gen = 0;                                  // round counter: late callbacks from an older round do nothing
   let SPD = 1, QUICK = false;                   // ctx.speed() of the round being played; QUICK = QA fast-forward
-  let D = 60;                                   // token diameter in px (set by layout)
-  let holdUntil = 0;                            // hit-stop: effects freeze until this time
+  let D = 60;                                   // token size in px (set by layout)
+  let holdUntil = 0;                            // hit-stop: the picture holds until this time
   const hero = { shown: 0, from: 0, to: 0, t0: 0, dur: 0, live: false };
+  const view = { w: 10, h: 10 };
 
-  /* ---------- Numbers ---------- */
-  const tierOf = v => (v < 100 ? 'copper' : v < 500 ? 'silver' : v < 2500 ? 'gold' : 'holo');
+  /* ---------- Painted pieces ---------- */
+  const IMG = n => 'assets/' + n + '.webp';
+  const img = (n, cls) => `<img class="${cls || ''}" src="${IMG(n)}" alt="" draggable="false">`;
+  const TIER_ART = { copper: 'nut-copper', silver: 'nut-silver', gold: 'nut-gold', holo: 'nut-holo', candle: 'mushroom', whale: 'king' };
+  const sproutArt = grows => 'sprout-' + (grows >= 3 ? 3 : grows >= 1 ? 2 : 1);
+
+  /* ---------- Numbers, in the painted gold digits ---------- */
+  const tierOf = v => (v < 30 ? 'copper' : v < 40 ? 'silver' : v < 100 ? 'gold' : 'holo');   // the picture only: which nut a value wears
+  const group = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   // A token value (hundredths) as printed on the token. All values are multiples of 0.1x.
   function fmtVal(v) {
     const x = v / 100;
-    if (x >= 1000) return api.group(Math.round(x));
+    if (x >= 1000) return group(Math.round(x));
     const s = x.toFixed(1);
     return s.endsWith('.0') ? s.slice(0, -2) : s;
   }
   function fmtHero(v) {
     const x = Math.min(v, CAP) / 100;
-    return (x >= 1000 ? api.group(x.toFixed(x % 1 ? 1 : 0)) : x >= 100 ? x.toFixed(1) : x.toFixed(2)) + '×';
+    return (x >= 1000 ? group(Math.round(x)) : x >= 100 ? x.toFixed(1) : x.toFixed(2)) + 'x';
   }
+  const REEL = ['nut-gold', 'nut-copper', 'nut-holo', 'sprout-1', 'nut-silver', 'nut-gold'];   // what runs through an empty hollow while it spins
+  const BLANKS = ['blank-cone', 'blank-shell', 'blank-leaf', 'blank-stone'];   // what an empty hollow stops on: worth nothing
+  // an empty hollow shows a blank (anim: it drops in as the reel stops; otherwise it is just there)
+  function setDud(c, anim) {
+    const el = cells[c];
+    el.dud.src = IMG(BLANKS[(Math.random() * BLANKS.length) | 0]);
+    el.classList.toggle('still', !anim); el.classList.add('dud');
+  }
+  const GLYPH = { '.': 'dot', ',': 'comma', '+': 'plus', x: 'x' };
+  // writes a number as a row of digit images; nothing is rebuilt while the text stays the same
+  function digits(el, text, set) {
+    text = String(text).replace(/[^0-9.,+x]/g, '');
+    if (el._t === text) return;
+    el._t = text;
+    el.replaceChildren(...[...text].map(ch => {
+      const i = new Image(); i.alt = ''; i.draggable = false;
+      i.src = IMG((set || 'dg') + '-' + (GLYPH[ch] || ch));
+      i.className = ch === '.' || ch === ',' ? 'sm' : ch === 'x' ? 'xx' : '';
+      return i;
+    }));
+    el.setAttribute('aria-label', text);
+  }
+  const digitsEl = (text, cls) => { const d = api.h('span', { class: 'dg ' + (cls || '') }); digits(d, text); return d; };
 
-  /* ---------- Token art: minted in code as SVG symbols ---------- */
-  function buildDefs() {
-    const M = {
-      copper: { rim: ['#ffd9b0', '#e2925a', '#f0b184', '#b0622c', '#6e3210'], face: ['#f6bb8a', '#d4834a', '#9a5324'], reed: '#4a1f08', groove: '#55260b', ink: '#6b3211', gloss: .2 },
-      silver: { rim: ['#ffffff', '#c6cfd8', '#eef2f6', '#909caa', '#566270'], face: ['#f7fafc', '#cdd6de', '#8f9ba8'], reed: '#2c3640', groove: '#3b4651', ink: '#56626e', gloss: .32 },
-      gold: { rim: ['#fff8cf', '#f8cc4c', '#fff0a6', '#d09a1a', '#8a5604'], face: ['#fff09a', '#f6c33a', '#c58a10'], reed: '#5c3a00', groove: '#6b4500', ink: '#8a5a00', gloss: .3 },
-      holo: { rim: ['#6ff7ff', '#8f6bff', '#ff6bd6', '#ffc46b', '#5dffb0'], face: ['#43208c', '#1d0d4a', '#090420'], reed: '#0a0420', groove: '#05020f', ink: '#b99cff', gloss: .14 },
-      whale: { rim: ['#b8f4ff', '#3fb6ff', '#8fe3ff', '#1b62d6', '#06256e'], face: ['#12609a', '#083a6b', '#020f22'], reed: '#021026', groove: '#010a18', ink: '#5fd0ff', gloss: .12 },
-      candle: { rim: ['#d8ffe9', '#3df0a4', '#aaffd4', '#12a86a', '#06553a'], face: ['#12543a', '#0a3323', '#03120c'], reed: '#02150d', groove: '#010d08', ink: '#4dffb0', gloss: .1 },
-    };
-    const grads = Object.entries(M).map(([id, p]) => `
-      <linearGradient id="hxRim-${id}" x1=".12" y1=".06" x2=".88" y2=".96"><stop offset="0" stop-color="${p.rim[0]}"/><stop offset=".3" stop-color="${p.rim[1]}"/><stop offset=".5" stop-color="${p.rim[2]}"/><stop offset=".74" stop-color="${p.rim[3]}"/><stop offset="1" stop-color="${p.rim[4]}"/></linearGradient>
-      <radialGradient id="hxFace-${id}" cx=".36" cy=".28" r=".9"><stop offset="0" stop-color="${p.face[0]}"/><stop offset=".55" stop-color="${p.face[1]}"/><stop offset="1" stop-color="${p.face[2]}"/></radialGradient>`).join('');
-    // a token has thickness: the dark edge shows under the face
-    const body = (id, extra) => {
-      const p = M[id];
-      return `<symbol id="hx-${id}" viewBox="0 0 100 100">
-        <circle cx="50" cy="51.9" r="48.1" fill="${p.rim[4]}"/><circle cx="50" cy="51.9" r="48.1" fill="#000" opacity=".34"/>
-        <g transform="translate(1.9 0) scale(.962)">
-        <circle cx="50" cy="50" r="49" fill="url(#hxRim-${id})"/>
-        <circle cx="50" cy="50" r="46.3" fill="none" stroke="${p.reed}" stroke-width="3.6" stroke-dasharray="1.5 1.85" opacity=".5"/>
-        <circle cx="50" cy="50" r="43.2" fill="${p.groove}"/>
-        <circle cx="50" cy="50" r="41.6" fill="url(#hxFace-${id})"/>
-        <circle cx="50" cy="50" r="41.6" fill="none" stroke="url(#hxBevel)" stroke-width="1.9"/>
-        <circle cx="50" cy="50" r="37.2" fill="none" stroke="${p.ink}" stroke-width="1.2" stroke-dasharray=".1 3.3" stroke-linecap="round" opacity=".6"/>
-        ${extra || `<g transform="translate(50 82.5)" fill="none" stroke="${p.ink}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" style="opacity:var(--glyph,.8)"><path d="M-5.5 1.5 0-3.5 5.5 1.5"/><path d="M-5.5 5.5 0 .5 5.5 5.5"/></g>`}
-        <path d="M13.5 43A37.5 37.5 0 0 1 86.5 43A64 36 0 0 0 13.5 43Z" fill="#fff" opacity="${p.gloss}"/>
-        </g>
-      </symbol>`;
-    };
-    const whaleGlyph = `<g style="opacity:var(--glyph,1)">
-        <path d="M14 66q9-6 18 0t18 0 18 0 18 0" fill="none" stroke="#5fd0ff" stroke-width="1.2" opacity=".28"/>
-        <path d="M18 74q8-5 16 0t16 0 16 0 16 0" fill="none" stroke="#5fd0ff" stroke-width="1.2" opacity=".2"/>
-        <path d="M50 47C47.5 42 46.5 37 46.5 33C40 32 31 29 23 19.5C33 20 43 22 50 28.5C57 22 67 20 77 19.5C69 29 60 32 53.5 33C53.5 37 52.5 42 50 47Z" fill="url(#hxFluke)" stroke="#031a33" stroke-width="1" stroke-linejoin="round"/>
-      </g>`;
-    const candleGlyph = `<g style="opacity:var(--glyph,1)">
-        <path d="M31 27v20M69 21v20" stroke="#25e89a" stroke-width="1.6" opacity=".5"/>
-        <rect x="27" y="32" width="8" height="11" rx="1.2" fill="#25e89a" opacity=".5"/><rect x="65" y="25" width="8" height="12" rx="1.2" fill="#25e89a" opacity=".5"/>
-        <path d="M50 11v38" stroke="#d8ffe9" stroke-width="2.2" stroke-linecap="round"/>
-        <rect x="42" y="17" width="16" height="25" rx="2.4" fill="url(#hxCandleBody)" stroke="#eafff4" stroke-width=".8"/>
-      </g>`;
-    // The Diamond: a brilliant cut seen from above. Facets are shaded by where they face (light from the top left).
-    const pt = (r, deg) => { const a = deg * Math.PI / 180; return [50 + r * Math.cos(a), 50 + r * Math.sin(a)]; };
-    const P = a => a.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
-    const shade = ['#2a8fd6', '#1565a8', '#0d4a86', '#1877bd', '#56c6f5', '#c9f4ff', '#f2fdff', '#8adcfb'];
-    let gem = '';
-    for (let i = 0; i < 8; i++) {
-      const a0 = 22.5 + i * 45, a1 = a0 + 45, mid = a0 + 22.5;
-      gem += `<polygon points="${P([pt(29.5, a0), pt(29.5, a1), pt(48, a1), pt(48, a0)])}" fill="${shade[i]}"/>`;
-      gem += `<polygon points="${P([pt(29.5, a0), pt(29.5, a1), pt(40, mid)])}" fill="${shade[(i + 3) % 8]}" opacity=".55"/>`;
-      gem += `<polygon points="${P([pt(48, a0), pt(40, mid), pt(48, a1)])}" fill="#fff" opacity="${i >= 4 && i <= 6 ? .34 : .07}"/>`;
-    }
-    const oct = r => P([0, 1, 2, 3, 4, 5, 6, 7].map(i => pt(r, 22.5 + i * 45)));
-    const diamond = `<symbol id="hx-diamond" viewBox="0 0 100 100">
-        <polygon points="${oct(48.6)}" fill="#03182c" transform="translate(0 2.4)"/>
-        <g transform="translate(1.6 0) scale(.968)"><polygon points="${oct(49.5)}" fill="#062a4a"/>${gem}
-        <polygon points="${oct(48)}" fill="none" stroke="#e9fbff" stroke-width="1" opacity=".7"/>
-        <polygon points="${oct(29.5)}" fill="url(#hxGemTable)" stroke="#fff" stroke-width="1.1"/>
-        <path d="M30 34 46 26 38 34Z" fill="#fff" opacity=".75"/></g>
-      </symbol>`;
-    return `<svg class="hx-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>${grads}
-      <linearGradient id="hxBevel" x1=".15" y1=".1" x2=".85" y2=".9"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></linearGradient>
-      <linearGradient id="hxFluke" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6fbff"/><stop offset="1" stop-color="#4fb8f0"/></linearGradient>
-      <linearGradient id="hxCandleBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c8ffe2"/><stop offset=".5" stop-color="#25e89a"/><stop offset="1" stop-color="#0d9a62"/></linearGradient>
-      <linearGradient id="hxLg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1fff9"/><stop offset="1" stop-color="#9fd9c6"/></linearGradient><linearGradient id="hxLo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b6ffd9"/><stop offset=".5" stop-color="#25e89a"/><stop offset="1" stop-color="#0b8f5b"/></linearGradient>
-      <radialGradient id="hxGemTable" cx=".35" cy=".3" r=".9"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#cdf3ff"/><stop offset="1" stop-color="#8fd9fb"/></radialGradient>
-      <radialGradient id="hxMoon" cx=".38" cy=".34" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#e3d6ff"/><stop offset="1" stop-color="#9f7bff"/></radialGradient>
-      </defs>${body('copper')}${body('silver')}${body('gold')}${body('holo')}${body('whale', whaleGlyph)}${body('candle', candleGlyph)}${diamond}
-      <symbol id="hx-moon" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="url(#hxMoon)"/><circle cx="34" cy="38" r="9" fill="#8b6be0" opacity=".28"/><circle cx="62" cy="60" r="13" fill="#8b6be0" opacity=".22"/><circle cx="66" cy="30" r="6" fill="#8b6be0" opacity=".26"/><circle cx="38" cy="68" r="5" fill="#8b6be0" opacity=".22"/></symbol>
-      <symbol id="hx-grow" viewBox="0 0 100 100"><path d="M50 14 84 52H62v34H38V52H16Z" fill="#8be9ff" stroke="#062a4a" stroke-width="5" stroke-linejoin="round"/></symbol>
-      </svg>`;
-  }
-  const art = (id, cls) => `<svg class="${cls || 'hx-ico'}" viewBox="0 0 100 100" aria-hidden="true"><use href="#hx-${id}"/></svg>`;
+  /* ---------- Sound: recorded instruments and real animals (sound/WIRING.md). Everything plays through window.HDSound. ---------- */
+  const HS = window.HDSound || { emit() {}, level() {}, hold() {}, wake() {}, start() {}, ambience() {}, loadRest() {}, pause() {} };
+  const sfx = (name, args) => HS.emit(name, args);
+  const setMusic = lv => HS.level(lv);
 
-  /* ---------- Sound. One small bus adds a delay send for space; everything ends in api.sound.out. ---------- */
-  const SCALE = [220, 246.94, 261.63, 293.66, 329.63, 349.23, 392, 440, 493.88, 523.25, 587.33, 659.25, 698.46, 783.99, 880, 987.77, 1046.5, 1174.66, 1318.51, 1567.98];
-  let bus = null;
-  function getBus() {
-    const a = api.sound.ctx(); if (!a) return null;
-    if (bus && bus.a === a) return bus;
-    // everything the game plays goes through one trim, so the mix keeps headroom under the shell's limiter
-    const trim = a.createGain(), wet = a.createGain(), dry = a.createGain(), music = a.createGain(), send = a.createGain(), delay = a.createDelay(1), fb = a.createGain(), lp = a.createBiquadFilter(), ret = a.createGain();
-    trim.gain.value = 0.74; wet.gain.value = 1; dry.gain.value = 1; music.gain.value = 2.4; send.gain.value = 0.3; delay.delayTime.value = 0.3; fb.gain.value = 0.36; lp.type = 'lowpass'; lp.frequency.value = 2200; ret.gain.value = 0.55;
-    trim.connect(api.sound.out); wet.connect(trim); wet.connect(send); music.connect(wet); dry.connect(trim);
-    send.connect(delay); delay.connect(lp); lp.connect(fb); fb.connect(delay); lp.connect(ret); ret.connect(trim);
-    bus = { a, trim, wet, dry, music };
-    return bus;
+  /* ---------- Stage: the hollow tree. Every piece is a painted image placed by layout(). ---------- */
+  const FACES = ['idle', 'stuffed', 'panic', 'joy', 'big', 'sad'];
+  const LATE = ['peek-look', 'peek-grab', 'peek-duck', 'peek-cheer', 't-hodl', 't-closed', 't-moon', 't-big', 't-mega', 't-ath', 'moon', 'beam', 'snow-on', 'snow-fall', 'sprout-2', 'sprout-3', 'nut-gold', 'nut-holo', 'mushroom', 'king'];
+  /* ---------- The background: 4 painted gouache layers that drift at their own speed (fixed issue 6). They never follow
+   * the mouse. During the last respin the whole scene darkens a little. ---------- */
+  const BG = [{ f: 0.25, ext: 'jpg' }, { f: 0.5, ext: 'webp' }, { f: 0.78, ext: 'webp' }, { f: 1, ext: 'webp' }];
+  let bgSet = '';
+  function buildBg() {
+    const app = document.querySelector('.lz-app');
+    els.bg = api.h('div', { class: 'hx-bg', 'aria-hidden': 'true' });
+    els.bgL = BG.map(() => { const i = new Image(); i.alt = ''; i.draggable = false; els.bg.append(i); return i; });
+    if (app) { app.prepend(els.bg); app.classList.add('hx-layered'); }
   }
-  // api.sound's helpers, with the game's trim as the default destination
-  const SFX = {
-    ctx: () => api.sound.ctx(),
-    dest() { const b = getBus(); return b ? b.trim : undefined; },
-    tone(o) { api.sound.tone({ out: this.dest(), ...o }); },
-    noise(o) { api.sound.noise({ out: this.dest(), ...o }); },
-    notes(fs, o = {}) { api.sound.notes(fs, { out: this.dest(), ...o }); },
-  };
-  const snd = {
-    get S() { return SFX; },
-    wet() { const b = getBus(); return b ? b.wet : undefined; },     // with the delay send
-    lp(freq, q) {                                                     // a low-pass in front of the master, for softer saws
-      const a = this.S.ctx(); if (!a) return undefined;
-      const f = a.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq; f.Q.value = q || 0.8; f.connect(this.S.dest());
-      setTimeout(() => { try { f.disconnect(); } catch (e) { /* already gone */ } }, 4000);
-      return f;
-    },
-    // a mint strike: a pluck that climbs the scale as the board fills, heavier for higher tiers
-    strike(count, weight) {
-      const f = SCALE[clamp(count - 1, 0, 19)], out = this.wet();
-      this.S.tone({ f, d: 0.26, type: 'triangle', g: 0.12, a: 0.004, out });
-      this.S.tone({ f: f * 2, d: 0.12, type: 'sine', g: 0.045, a: 0.003, out });
-      this.S.noise({ d: 0.035, g: 0.045, f: 4200, type: 'highpass' });
-      this.S.tone({ f: 150 - weight * 18, to: 55, d: 0.1 + weight * 0.05, type: 'sine', g: 0.08 + weight * 0.03, a: 0.003 });   // the die coming down
-      if (weight >= 2) { this.S.tone({ f: f * 3, d: 0.6, type: 'sine', g: 0.04, when: 0.02, out }); this.S.noise({ d: 0.22, g: 0.05, f: 2600, to: 600 }); }
-      if (weight >= 3) this.S.notes([f * 2, f * 3, f * 4, f * 6, f * 8], { d: 0.55, type: 'sine', g: 0.045, step: 0.055, out });
-    },
-    roll() { for (let k = 0; k < 7; k++) this.S.tone({ f: 420 + k * 70, d: 0.035, type: 'square', g: 0.014, when: k * 0.05 }); this.S.noise({ d: 0.42, g: 0.02, f: 1800, to: 5200, q: 2, flat: true }); },
-    scan(col) { this.S.tone({ f: 140 + col * 22, d: 0.07, type: 'square', g: 0.02 }); },
-    miss() { this.S.noise({ d: 0.05, g: 0.016, f: 900, q: 1.5 }); },
-    tense(k) { this.S.tone({ f: 330 * Math.pow(1.122, k), d: 0.2, type: 'triangle', g: 0.055, out: this.wet() }); },
-    tick(left) {                                    // the respin countdown: lower and drier as it runs out
-      this.S.tone({ f: [0, 392, 523, 659][clamp(left, 1, 3)], d: 0.07, type: 'square', g: 0.032 });
-      this.S.noise({ d: 0.025, g: 0.045, f: 2600, q: 2 });
-    },
-    heart() { for (const w of [0, 0.19]) { this.S.tone({ f: 78, to: 42, d: 0.2, type: 'sine', g: 0.18, a: 0.004, when: w }); this.S.noise({ d: 0.05, g: 0.03, f: 220, when: w }); } },
-    refill() { this.S.notes([659, 784, 988], { d: 0.1, type: 'triangle', g: 0.05, step: 0.035, out: this.wet() }); },
-    lastOut() { this.S.tone({ f: 196, to: 98, d: 0.36, type: 'triangle', g: 0.09 }); },
-    lock(i) { this.S.tone({ f: 1250 + i * 55, d: 0.045, type: 'square', g: 0.022 }); this.S.noise({ d: 0.03, g: 0.03, f: 5200, type: 'highpass' }); },
-    hodl() {                                        // signature: four slabs, then a held fifth
-      [73.42, 73.42, 87.31, 110].forEach((f, k) => {
-        this.S.tone({ f, d: 0.22, type: 'sawtooth', g: 0.1, when: k * 0.13, out: this.lp(700) });
-        this.S.tone({ f: f * 4, d: 0.12, type: 'square', g: 0.028, when: k * 0.13 });
-        this.S.noise({ d: 0.06, g: 0.06, f: 1400, when: k * 0.13 });
-      });
-      this.S.tone({ f: 55, d: 0.7, type: 'sine', g: 0.16, a: 0.005, when: 0.52 });
-      this.S.notes([293.66, 440, 587.33], { d: 0.9, type: 'triangle', g: 0.07, step: 0.001, when: 0.56, out: this.wet() });
-      this.S.noise({ d: 0.5, g: 0.035, f: 600, to: 6000, when: 0.1 });
-    },
-    whale() {                                       // sub-bass swell
-      this.S.tone({ f: 36, to: 66, d: 1.25, type: 'sine', g: 0.2, a: 0.5 });
-      this.S.tone({ f: 72, to: 132, d: 1.1, type: 'triangle', g: 0.06, a: 0.5 });
-      this.S.noise({ d: 1.1, g: 0.05, f: 300, to: 1400, q: 0.7 });
-    },
-    whaleRise() { this.S.tone({ f: 90, to: 50, d: 0.34, type: 'sine', g: 0.18 }); this.S.noise({ d: 0.34, g: 0.05, f: 500, to: 200 }); },
-    whaleHit() { this.S.tone({ f: 110, to: 38, d: 0.55, type: 'sine', g: 0.19, a: 0.005 }); this.S.noise({ d: 0.3, g: 0.06, f: 900, to: 120 }); this.S.notes([196, 293.66, 392], { d: 0.7, type: 'triangle', g: 0.05, step: 0.001, out: this.wet() }); },
-    candle() {                                      // a rising saw
-      this.S.tone({ f: 150, to: 1500, d: 0.48, type: 'sawtooth', g: 0.075, a: 0.04, out: this.lp(2600, 3) });
-      this.S.tone({ f: 300, to: 3000, d: 0.48, type: 'triangle', g: 0.03, a: 0.04 });
-    },
-    double(k) { this.S.tone({ f: 660 * Math.pow(1.189, k), d: 0.12, type: 'square', g: 0.04 }); this.S.tone({ f: 1320 * Math.pow(1.189, k), d: 0.24, type: 'sine', g: 0.04, out: this.wet() }); },
-    upgrade() { this.S.notes([783.99, 1046.5, 1567.98], { d: 0.3, type: 'triangle', g: 0.05, step: 0.05, out: this.wet() }); },
-    diamond(step) {                                 // a glassy ping, one step higher each time it grows
-      const f = 1396.9 * Math.pow(1.0595, clamp(step, 0, 14) * 2), out = this.wet();
-      this.S.tone({ f, d: 0.55, type: 'sine', g: 0.055, a: 0.002, out });
-      this.S.tone({ f: f * 1.498, d: 0.4, type: 'sine', g: 0.028, a: 0.002, out });
-      this.S.tone({ f: f * 2.01, d: 0.25, type: 'sine', g: 0.016, a: 0.002 });
-    },
-    closed() { this.S.tone({ f: 174.6, to: 130.8, d: 0.3, type: 'sine', g: 0.07 }); this.S.noise({ d: 0.14, g: 0.025, f: 500 }); },
-    moon() {
-      this.S.noise({ d: 1.5, g: 0.07, f: 200, to: 7000, q: 0.8, flat: true });
-      this.S.tone({ f: 55, to: 220, d: 1.5, type: 'sawtooth', g: 0.09, a: 0.3, out: this.lp(1200) });
-      this.S.notes([440, 554.37, 659.25, 880, 1108.73, 1318.51, 1760], { d: 0.4, type: 'triangle', g: 0.08, step: 0.11, when: 0.5, out: this.wet() });
-      this.S.notes([220, 440, 659.25, 880], { d: 1.4, type: 'triangle', g: 0.07, step: 0.001, when: 1.35, out: this.wet() });
-      this.S.tone({ f: 60, to: 34, d: 0.8, type: 'sine', g: 0.19, a: 0.005, when: 1.35 });
-    },
-    row(k) { this.S.tone({ f: 880 + k * 110, d: 0.05, type: 'square', g: 0.022 }); },
-    stamp(ok) { this.S.tone({ f: ok ? 130 : 98, to: 48, d: 0.22, type: 'sine', g: 0.17, a: 0.003 }); this.S.noise({ d: 0.09, g: 0.05, f: 900, to: 200 }); if (ok) this.S.notes([523.25, 659.25, 783.99], { d: 0.34, type: 'triangle', g: 0.07, step: 0.06, when: 0.04, out: this.wet() }); },
-    winTick(p) { this.S.tone({ f: 520 * Math.pow(2, p * 1.6), d: 0.045, type: 'triangle', g: 0.05 }); },
-    winHit(k) {                                     // a tier is reached: bigger each time
-      const roots = [261.63, 329.63, 392, 523.25], r = roots[clamp(k, 0, 3)], out = this.wet();
-      this.S.tone({ f: 120, to: 40, d: 0.5 + k * 0.1, type: 'sine', g: 0.18, a: 0.004 });
-      this.S.noise({ d: 0.35 + k * 0.1, g: 0.055, f: 4000, to: 300 });
-      this.S.notes([r, r * 1.26, r * 1.5, r * 2], { d: 0.9 + k * 0.2, type: 'triangle', g: 0.06, step: 0.001, out });
-      this.S.notes([r * 2, r * 2.52, r * 3, r * 4, r * 5.04, r * 6].slice(0, 3 + k), { d: 0.3, type: 'sine', g: 0.05, step: 0.07, when: 0.08, out });
-      if (k >= 2) this.S.tone({ f: r / 4, to: r / 2, d: 1.2, type: 'sawtooth', g: 0.07, a: 0.2, out: this.lp(900) });
-    },
-  };
-
-  /* ---------- Adaptive music bed: a quiet generated loop, scheduled on the audio clock. ----------
-   * level 0 idle (pad only) · 1 a round is open (bass + sparse arp) · 2 HODL (kick, hats, 16ths)
-   * 3 last respin (everything drops to a heartbeat and a held note) · 4 big win (bright arp). */
-  const CH = [[110, [220, 261.63, 329.63, 440]], [87.31, [174.61, 220, 261.63, 349.23]], [130.81, [196, 261.63, 329.63, 392]], [98, [196, 246.94, 293.66, 392]]];
-  const music = { level: 0, next: 0, step: 0, timer: 0, on: false };
-  function musicStep(step, t, a) {
-    const b = getBus(); if (!b) return;
-    const S = SFX, when = Math.max(0, t - a.currentTime), bar = (step >> 4) & 3, s = step & 15, lv = music.level, [bass, tones] = CH[bar], out = b.music;
-    if (s === 0) {                                                    // pad: always there, very low
-      S.tone({ f: bass * 2, d: 2.5, type: 'triangle', g: 0.016, a: 0.7, when, out });
-      S.tone({ f: bass * 3.003, d: 2.5, type: 'sine', g: 0.012, a: 0.9, when, out });
-      if (lv === 0 && bar % 2 === 0) S.tone({ f: tones[3] * 2, d: 0.5, type: 'sine', g: 0.01, a: 0.01, when: when + 0.6, out });
-    }
-    if (lv === 3) {                                                   // last respin: heartbeat and a held high note
-      if (s === 0 || s === 3 || s === 8 || s === 11) S.tone({ f: 70, to: 40, d: 0.2, type: 'sine', g: s % 8 === 0 ? 0.11 : 0.07, a: 0.004, when, out: b.dry });
-      if (s === 0) S.tone({ f: 880, d: 2.4, type: 'sine', g: 0.008, a: 0.5, when, out });
-      return;
-    }
-    if (lv >= 1) {
-      if (s === 0 || s === 8 || (lv >= 2 && s === 11)) S.tone({ f: bass, d: 0.42, type: 'triangle', g: 0.05, a: 0.008, when, out: b.dry });
-      const dense = lv >= 2, hit = dense ? s % 2 === 0 || s === 7 || s === 15 : s % 4 === 2 || s === 12;
-      if (hit) {
-        const idx = [0, 2, 1, 3, 2, 3, 1, 2][(s >> 1) & 7], f = tones[idx] * (lv >= 4 ? 2 : 1) * (dense && s % 8 === 6 ? 2 : 1);
-        S.tone({ f, d: dense ? 0.16 : 0.24, type: lv >= 4 ? 'triangle' : 'sine', g: dense ? 0.024 : 0.018, a: 0.004, when, out });
-      }
-    }
-    if (lv >= 2) {
-      if (s % 4 === 0) S.tone({ f: 105, to: 44, d: 0.15, type: 'sine', g: 0.085, a: 0.003, when, out: b.dry });
-      if (s % 4 === 2) S.noise({ d: 0.03, g: 0.011, f: 7500, type: 'highpass', when, out: b.dry });
-      if (lv >= 4 && s % 2 === 1) S.noise({ d: 0.02, g: 0.007, f: 9000, type: 'highpass', when, out: b.dry });
-    }
+  function bgPick(tall) {
+    const set = tall ? 't' : 'w';
+    if (set === bgSet || !els.bgL) return;
+    bgSet = set; els.bgL.forEach((im, i) => { im.src = 'assets/bg-' + set + (i + 1) + '.' + BG[i].ext; });
+    if (els.ground) els.ground.src = 'assets/bg-' + set + '4.webp';
   }
-  function musicTick() {
-    const a = api.sound.ctx();
-    if (!a || !music.on || document.hidden) { music.next = 0; return; }
-    if (!music.next || music.next < a.currentTime - 0.05) music.next = a.currentTime + 0.08;
-    while (music.next < a.currentTime + 0.26) { musicStep(music.step, music.next, a); music.next += 0.15; music.step = (music.step + 1) & 63; }
+  function moveBg(t) {
+    if (!els.bgL) return;
+    els.bg.classList.toggle('dim', root.classList.contains('last'));
+    if (api.reduced) return;
+    const s = t / 1000, ax = Math.sin(s * 0.13), ay = Math.sin(s * 0.09 + 1);
+    els.bgL.forEach((im, i) => { const f = BG[i].f; im.style.transform = `translate(${(ax * f * 1.5).toFixed(3)}%,${(ay * f * 0.45).toFixed(3)}%)`; });
   }
-  const setMusic = lv => { music.level = lv; };
-
-  /* ---------- Stage ---------- */
-  const TAPE = [['LZX', 1, '4.20'], ['WAGMI', 1, '0.69'], ['APEX', 1, '2.71'], ['FOMO', 0, '3.14'], ['GM', 1, '1.00'], ['MOONR', 1, '9.99'], ['YOLO', 0, '0.42'], ['DGEN', 1, '1.61'], ['HODL', 1, '3.00'], ['LAMBO', 0, '0.01'], ['WEN', 1, '2.22'], ['SER', 1, '0.07']];
   function build() {
-    const tape = TAPE.map(([t, up, p]) => `<span class="${up ? 'up' : 'dn'}"><b>${t}</b><i></i>${p}%</span>`).join('') + '<span class="note">DIAMOND HANDS: ONLINE</span><span class="note">THIS IS NOT ADVICE</span>';
-    root = api.h('div', { class: 'hx', 'data-phase': 'idle', 'data-sz': 'md' });
-    root.innerHTML = buildDefs() + `
-      <canvas class="hx-bg"></canvas>
-      <div class="hx-bar"><span class="hx-dots"><i></i><i></i><i></i></span><b class="hx-name">HODL<em>//</em>TERMINAL</b><span class="hx-pair">LZX-PERP &middot; 5&times;4 BOOK</span><span class="hx-status" id="hxStatus"><i></i><span>STANDBY</span></span></div>
-      <div class="hx-chart" id="hxChart"><canvas class="hx-cv"></canvas>
-        <div class="hx-hero" id="hxHero"><span class="hx-hl" id="hxLabel">PORTFOLIO</span><b class="hx-hv" id="hxValue">0.00×</b>
-          <div class="hx-hud" id="hxHud"><span class="hx-hudl">RESPINS</span><span class="hx-leds"><i></i><i></i><i></i></span><span class="hx-slots" id="hxSlots">0/20</span></div></div>
-      </div>
-      <div class="hx-mid">
-        <div class="hx-side hx-left"><span class="hx-sl">SLOTS</span><b class="hx-count" id="hxCount">00<i>/20</i></b>
-          <div class="hx-moonmark">${art('moon', 'hx-mm')}<span>MOON <b>&times;3</b></span></div>
-          <div class="hx-meter" id="hxMeter">${'<i></i>'.repeat(CELLS)}</div></div>
-        <div class="hx-book" id="hxBook"><div class="hx-strip" id="hxStrip">${'<i></i>'.repeat(CELLS)}</div><div class="hx-board" id="hxBoard"></div></div>
-        <div class="hx-side hx-right"><span class="hx-sl">FILLS</span><div class="hx-fills" id="hxFills"></div><div class="hx-sub"><span>TOTAL</span><b id="hxSub">0.00×</b></div></div>
-      </div>
-      <div class="hx-tape"><div class="hx-tape-in">${tape}${tape}</div></div>
-      <div class="hx-frame"></div>
+    buildBg();
+    root = api.h('div', { class: 'hx', 'data-phase': 'idle', 'data-shape': 'wide' });
+    root.innerHTML = `
+      ${img('logo', 'hx-logo')}
+      <div class="hx-amb" id="hxAmb" aria-hidden="true"></div>
+      <div class="hx-hero" id="hxHero"><img class="hx-face" src="${IMG('hero-miser')}" alt=""><img class="hx-face" alt="" style="opacity:0"></div>
+      <div class="hx-total dg" id="hxValue" role="status" aria-live="off"></div>
+      <div class="hx-snow" id="hxHud">${img('snow-off')}${img('snow-off')}${img('snow-off')}${img('snow-off')}${img('snow-off')}</div>
+      <img class="hx-rule" id="hxRule" alt="" draggable="false" hidden>
+      <div class="hx-book" id="hxBook">${img('trunk', 'hx-trunk')}<img class="hx-ground" alt="" draggable="false"><div class="hx-board" id="hxBoard"></div></div>
       <div class="hx-card" id="hxCard" hidden></div>
-      <div class="hx-win" id="hxWin" hidden><div class="hx-win-bars">${'<i></i>'.repeat(14)}</div>
-        <div class="hx-win-in"><small id="hxWinS">POSITION CLOSED</small><strong id="hxWinT">&nbsp;</strong><b id="hxWinX">0.00×</b><span id="hxWinA"></span>
-          <div class="hx-ladder"><i id="hxWinP"></i><em style="left:26%">10×</em><em style="left:42.7%">50×</em><em style="left:60%">250×</em><em style="left:100%">MAX</em></div></div></div>
-      <canvas class="hx-fx"></canvas>`;
+      <div class="hx-win" id="hxWin" hidden><img class="hx-wint" id="hxWinT" alt=""><span class="hx-winx dg" id="hxWinX"></span></div>
+      <div class="hx-fx" id="hxFx" aria-hidden="true"></div>`;
     stage.append(root);
-    for (const id of ['Status', 'Label', 'Value', 'Hud', 'Slots', 'Count', 'Meter', 'Strip', 'Book', 'Board', 'Fills', 'Sub', 'Card', 'Chart', 'Hero', 'Win', 'WinS', 'WinT', 'WinX', 'WinA', 'WinP']) els[id[0].toLowerCase() + id.slice(1)] = root.querySelector('#hx' + id);
-    leds = [...root.querySelectorAll('.hx-leds i')]; meter = [...els.meter.children]; strip = [...els.strip.children];
+    for (const id of ['Amb', 'Hero', 'Value', 'Hud', 'Rule', 'Book', 'Board', 'Card', 'Win', 'WinT', 'WinX', 'Fx']) els[id[0].toLowerCase() + id.slice(1)] = root.querySelector('#hx' + id);
+    leds = [...els.hud.children]; els.faces = [...els.hero.children]; els.trunk = root.querySelector('.hx-trunk'); els.ground = root.querySelector('.hx-ground');
     for (let c = 0; c < CELLS; c++) {
-      const col = c % COLS, row = Math.floor(c / COLS);
-      const cell = api.h('div', { class: 'hx-cell', style: `--i:${col + row};--c:${col};--r:${row}` });
-      cell.innerHTML = `<span class="hx-dep"><i></i><i></i><i></i></span><em class="hx-id">${'ABCDE'[col]}${row + 1}</em><i class="hx-ghost"></i>`;
+      const cell = api.h('div', { class: 'hx-cell', style: `--i:${(c % COLS) + Math.floor(c / COLS)}` });
+      const sym = REEL.slice(c % REEL.length).concat(REEL.slice(0, c % REEL.length));
+      cell.innerHTML = img('hole', 'hx-hole') + '<div class="hx-reel" aria-hidden="true"><div class="hx-strip">' + sym.concat(sym[0]).map(n => img(n)).join('') + '</div></div>' + img(BLANKS[c % BLANKS.length], 'hx-dud') + img('hole-lit', 'hx-holelit');
+      cell.dud = cell.querySelector('.hx-dud'); cell.classList.add('dud', 'still');
       cells.push(cell); els.board.append(cell);
     }
-    els.board.append(api.h('i', { class: 'hx-sweep' }));
-    bg.cv = root.querySelector('.hx-bg'); bg.g = bg.cv.getContext('2d');
-    chart.cv = root.querySelector('.hx-cv'); chart.g = chart.cv.getContext('2d');
-    fx.cv = root.querySelector('.hx-fx'); fx.g = fx.cv.getContext('2d');
-    stage.addEventListener('pointermove', e => { const r = stage.getBoundingClientRect(); bg.tx = (e.clientX - r.left) / r.width - 0.5; bg.ty = (e.clientY - r.top) / r.height - 0.5; }, { passive: true });
+    // One round BUY BONUS button beside the board (Lidor, 2026-12-04: as in Anvil Heart). It opens the painted panel
+    // with the three signs: NUT RUSH, FIRST FROST and WOODPECKER (the shell's own buy buttons, dressed in their pictures)
+    els.buys = [];
+    els.buyBtn = api.h('button', { type: 'button', class: 'hx-buybtn', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-label': 'Buy a bonus' });
+    els.buyBtn.innerHTML = img('hole', 'hx-buyring') + '<span><b>BUY</b><b>BONUS</b></span>';
+    els.buyMenu = api.h('div', { class: 'hx-buymenu', role: 'dialog', 'aria-label': 'Buy a bonus', hidden: '' });
+    const shut = api.h('button', { type: 'button', class: 'hx-buyx', 'aria-label': 'Close' }); shut.textContent = '×';
+    els.buyMenu.append(shut);
+    for (const [m, label] of [['bull', 'NUT RUSH, 50 times the play amount'], ['frost', 'FIRST FROST, 65 times the play amount'], ['woodpecker', 'WOODPECKER, 24 times the play amount']]) {
+      const b = document.querySelector('.lz-feat[data-mode="' + m + '"]');
+      if (b) { b.classList.add('hx-buy'); b.setAttribute('aria-label', label); els.buyMenu.append(b); els.buys.push(b); b.addEventListener('click', () => buyOpen(false)); }
+    }
+    root.append(els.buyBtn, els.buyMenu);
+    els.buyBtn.addEventListener('click', () => buyOpen(els.buyMenu.hidden));
+    shut.addEventListener('click', () => buyOpen(false));
+    document.addEventListener('pointerdown', e => { if (!els.buyMenu.hidden && !els.buyMenu.contains(e.target) && !els.buyBtn.contains(e.target)) buyOpen(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') buyOpen(false); });
+    // the shell turns the buy buttons off while a round runs: the round button follows them
+    if (els.buys[0]) { const sync = () => { els.buyBtn.disabled = els.buys[0].disabled; if (els.buyBtn.disabled) buyOpen(false); }; new MutationObserver(sync).observe(els.buys[0], { attributes: true, attributeFilter: ['disabled'] }); sync(); }
+    // the replay facts leave the hidden side panel and sit over the stage
+    const rp = document.getElementById('lzReplay');
+    if (rp) { rp.classList.add('hx-replay'); root.append(rp); }
+    setTimeout(() => { for (const n of LATE) { const i = new Image(); i.src = IMG(n); } }, 600);
   }
 
-  // The stage is not a fixed ratio: wide on desktop, tall on a phone, tiny in the popout. Sizes are computed here.
+  // The stage is not a fixed ratio: wide on desktop, tall on a phone, tiny in the popout. Every place is computed here.
+  const FR = { l: 0.02, r: 0.98, t: 0.02, b: 0.98 };      // the board fills the face of the trunk, with a small margin
+  // the trunk picture: its flat face runs from 12% to 86% of the width and is centred at 47% of the height (measured from its alpha)
+  const TRUNK = { face: 0.7, cx: 0.49, cy: 0.47, ratio: 2048 / 1638 };
+  function buyOpen(v) { if (!els.buyMenu) return; if (v && els.buyMenu.hidden) sfx('buyOpen'); els.buyMenu.hidden = !v; els.buyBtn.setAttribute('aria-expanded', v ? 'true' : 'false'); }
+  function place(el, x, y, w, h) { if (!el) return; const s = el.style; s.left = Math.round(x) + 'px'; s.top = Math.round(y) + 'px'; s.width = Math.max(0, Math.round(w)) + 'px'; s.height = Math.max(0, Math.round(h)) + 'px'; }
   function layout() {
-    const W = stage.clientWidth, H = stage.clientHeight;
+    // on a phone on its side the bar keeps a column of buttons over the right edge: nothing is placed under it
+    const SR = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--lzb-side")) || 0;
+    const W = stage.clientWidth - SR, H = stage.clientHeight;
     if (W < 20 || H < 20) return;
-    const xs = H < 215 || W < 300, sm = !xs && (H < 350 || W < 380), tall = W / H < 1.08, m = Math.min(W, H);
-    const pad = xs ? 3 : Math.round(clamp(m * 0.02, 5, 13)), gap = xs ? 2 : Math.round(clamp(m * 0.012, 3, 8)), bp = xs ? 2 : Math.round(clamp(m * 0.011, 3, 8));
-    const barH = xs ? 0 : Math.round(clamp(H * 0.05, 17, 30)), tapeH = xs ? 0 : Math.round(clamp(H * 0.04, 14, 22));
-    const avail = H - 2 * pad - barH - tapeH - gap * (1 + (barH ? 1 : 0) + (tapeH ? 1 : 0)), innerW = W - 2 * pad;
-    let chartH = Math.round(avail * (xs ? 0.23 : tall ? 0.25 : 0.29)), cw, side = 0, stripH = 0;
-    const cwMax = (innerW - 2 * bp - 4 * gap) / 5, chFor = sh => (avail - chartH - 2 * bp - 3 * gap - (sh ? sh + gap : 0)) / 4;
-    let ch = chFor(0);
-    if (tall) {
-      stripH = xs ? 0 : 5; ch = chFor(stripH); cw = cwMax;
-      if (ch > cw * 1.04) { ch = cw * 1.04; chartH = Math.round(avail - ch * 4 - 3 * gap - 2 * bp - (stripH ? stripH + gap : 0)); }
+    const tall = W / H < 1.1, xs = H < 260 || W < 300;
+    bgPick(window.innerWidth / Math.max(1, window.innerHeight) < 1.1);
+    root.dataset.shape = xs ? 'xs' : tall ? 'tall' : 'wide';
+    view.w = W; view.h = H;
+    let bw, bh, bx, by;
+    const BUY = 700 / 498;                                   // the NUT RUSH sign with its BONUS BUY plank, height over width
+    if (xs) {
+      bh = Math.min(H * 0.96, W * 0.8 / 1.25); bw = bh * 1.25; bx = (W - bw) / 2; by = (H - bh) / 2;
+      const s = Math.min(bh * 0.11, 40); place(els.hud, W / 2 - s * ledN * 0.57, Math.max(0, by - s * 0.2), s * ledN * 1.14, s); hudRule(s);
+      const s2 = Math.min(W * 0.14, H * 0.24, 70); place(els.buyBtn, W - s2 - 4, H - s2 - 4, s2, s2);
+    } else if (!tall) {
+      bh = Math.min(H * 0.9, W * 0.56 / 1.25); bw = bh * 1.25; bx = (W - bw) / 2; by = Math.min(H - bh - 2, Math.max(H * 0.07, (H - bh) / 2 + H * 0.03));
+      const side = bx;
+      const lw = Math.min(side * 0.86, H * 0.36 * 1.5), lh = lw / 1.5;
+      place(els.logo, (side - lw) / 2, H * 0.015, lw, lh);
+      const th = clamp(H * 0.085, 20, 92), ty = H * 0.015 + lh;
+      place(els.value, 0, ty, side, th);
+      place(els.hero, side * 0.03, ty + th, side * 0.94, H - ty - th);
+      const s = clamp(Math.min(by * 0.95, bh * 0.1), 26, 96); place(els.hud, W / 2 - s * ledN * 0.583, Math.max(2, by - s * 0.72), s * ledN * 1.167, s); hudRule(s);
+      // the round BUY BONUS button beside the board, in the middle of its height
+      const s2 = Math.min(side * 0.62, bh * 0.34, 190); place(els.buyBtn, bx + bw + (side - s2) / 2, by + (bh - s2) / 2, s2, s2);
     } else {
-      cw = Math.min(cwMax, ch * 1.2);
-      side = (innerW - cw * 5 - gap * 4 - 2 * bp - 2 * gap) / 2;
-      if (side < 84 || xs) { side = 0; stripH = xs ? 0 : 4; ch = chFor(stripH); cw = Math.min(cwMax, ch * 1.9); }
+      const lh = H * 0.095, hr = clamp(H * 0.06, 26, 80);
+      place(els.logo, (W - lh * 1.5) / 2, H * 0.005, lh * 1.5, lh);
+      const hy = H * 0.005 + lh;
+      place(els.hud, W / 2 - hr * ledN * 0.583, hy, hr * ledN * 1.167, hr); hudRule(hr);
+      by = hy + hr + H * 0.008;
+      bw = Math.min(W * 0.98, (H * 0.76 - by) * 1.25); bh = bw / 1.25; bx = (W - bw) / 2;
+      const ry = by + bh, room = H - ry, hh = room * 0.98, hw = 0;   // on a phone the squirrel only peeks from the hollows (Lidor, 2026-12-04)
+      place(els.hero, W * 0.03, ry + room - hh, hw, hh);
+      const rx = W * 0.03 + (hw ? hw + W * 0.02 : 0), rw = W - rx - W * 0.03, top = ry + room * 0.04;
+      const th = Math.min(room * 0.26, rw * 0.3); place(els.value, rx, top, rw, th);
+      // the round BUY BONUS button under the total
+      const s2 = Math.min(rw * 0.34, room - th - room * 0.12, 150); place(els.buyBtn, rx + (rw - s2) / 2, top + th + (H - top - th - s2) / 2, s2, s2);
     }
-    cw = Math.floor(cw); ch = Math.floor(ch); side = Math.floor(side);
-    D = Math.floor(Math.min(cw, ch) * (xs ? 0.95 : 0.9));
+    place(els.book, bx, by, bw, bh);
+    if (els.trunk) {
+      const tw = bw / TRUNK.face, th = tw * TRUNK.ratio, ty = bh / 2 - th * TRUNK.cy;
+      place(els.trunk, bw / 2 - tw * TRUNK.cx, ty, tw, th);
+      // the shared bar sits on the scene, never on the trunk (Lidor, 2026-12-04): the trunk ends a little above the bar
+      const lzb = document.querySelector('.lzb'), sr = stage.getBoundingClientRect();
+      const cut = lzb ? lzb.getBoundingClientRect().top - (sr.top + by + ty) - 14 : th;
+      const m = cut < th ? `linear-gradient(to bottom,#000 ${Math.max(0, cut - 46).toFixed(0)}px,transparent ${Math.max(1, cut).toFixed(0)}px)` : 'none';
+      els.trunk.style.maskImage = m; els.trunk.style.webkitMaskImage = m;
+    }
+    // the trunk stops at the bottom of the stage, so the bet bar sits on snow: the painted drifts cover its foot
+    // the drifts run from edge to edge of the window and down under the bar, so no seam shows at the stage's edges
+    if (els.ground) { const sr = stage.getBoundingClientRect(), gw = window.innerWidth, gh = gw * (bgSet === 't' ? 1920 / 1086 : 1158 / 2048); place(els.ground, -bx - sr.left, window.innerHeight - sr.top - by - gh, gw, gh); }
+    const cw = bw * (FR.r - FR.l) / COLS, ch = bh * (FR.b - FR.t) / ROWS;
+    D = Math.floor(Math.min(cw, ch) * 0.86);
     const set = (k, v) => root.style.setProperty(k, v);
-    set('--pad', pad + 'px'); set('--gap', gap + 'px'); set('--bp', bp + 'px'); set('--barH', barH + 'px'); set('--tapeH', tapeH + 'px'); set('--chartH', chartH + 'px'); set('--stripH', stripH + 'px');
-    set('--cw', cw + 'px'); set('--ch', ch + 'px'); set('--d', D + 'px'); set('--side', side + 'px');
-    const heroF = clamp(chartH * (xs ? 0.46 : 0.31), 13, 60), heroW = Math.round(Math.min(innerW * 0.56, heroF * 4.75 + chartH * 0.13 + 12));
-    set('--heroF', heroF.toFixed(1) + 'px'); set('--lblF', clamp(chartH * 0.08, 7, 12).toFixed(1) + 'px'); set('--heroW', heroW + 'px');
-    set('--boardTop', (pad + barH + (barH ? gap : 0) + chartH + gap) + 'px');
+    set('--cw', cw.toFixed(1) + 'px'); set('--ch', ch.toFixed(1) + 'px'); set('--d', D + 'px');
+    const vr = els.value.style; els.value._bw = parseFloat(vr.width) || 0; els.value._bh = parseFloat(vr.height) || 0; fitTotal();
     set('--u', (Math.min(W, H * 1.4) / 100).toFixed(2) + 'px');
-    root.dataset.sz = xs ? 'xs' : sm ? 'sm' : H < 620 ? 'md' : 'lg';
-    root.dataset.sides = side ? '1' : '0'; root.dataset.shape = tall ? 'tall' : 'wide';
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const cb = els.chart.getBoundingClientRect();
-    chart.w = Math.max(10, Math.round(cb.width)); chart.h = Math.max(10, Math.round(cb.height)); chart.dpr = dpr;
-    chart.cv.width = chart.w * dpr; chart.cv.height = chart.h * dpr;
-    chart.x0 = heroW + (xs ? 4 : 12);
-    fx.w = W; fx.h = H; fx.dpr = dpr; fx.cv.width = W * dpr; fx.cv.height = H * dpr;
-    bg.w = W; bg.h = H; bg.cv.width = W; bg.cv.height = H;
   }
+  // the rule reminder sits just right of the snowflakes, the same height
+  function hudRule(s) { const r = els.hud.style; place(els.rule, parseFloat(r.left) + parseFloat(r.width) + s * 0.25, parseFloat(r.top) - s * 0.05, s * 1.1, s * 1.1); }
+  // the logo is the first image in the root
+  const logoEl = () => root.querySelector('.hx-logo');
 
-  /* ---------- The space behind the terminal: a receding grid, soft light, slow data rain. Decoration only. ---------- */
-  const bg = { cv: null, g: null, w: 10, h: 10, tx: 0, ty: 0, px: 0, py: 0, rain: Array.from({ length: 26 }, (_, i) => ({ x: (i * 0.618034) % 1, s: 0.25 + ((i * 7) % 10) / 14, l: 0.05 + ((i * 3) % 7) / 60, o: (i * 0.37) % 1 })) };
-  const TINT = { idle: [37, 232, 154], open: [255, 194, 74], hodl: [37, 232, 154], closed: [90, 120, 115], settled: [37, 232, 154], moon: [167, 123, 255], win: [255, 194, 74] };
-  function drawBg(t) {
-    const g = bg.g, W = bg.w, H = bg.h;
-    g.clearRect(0, 0, W, H);
-    bg.px += (bg.tx - bg.px) * 0.04; bg.py += (bg.ty - bg.py) * 0.04;
-    const last = root.classList.contains('last'), tint = last ? [255, 77, 94] : TINT[root.dataset.phase] || TINT.idle, k = 0.5 + 0.5 * Math.sin(t / 2600);
-    const blob = (x, y, r, c, a) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${c[0]},${c[1]},${c[2]},${a})`); gr.addColorStop(1, `rgba(${c[0]},${c[1]},${c[2]},0)`); g.fillStyle = gr; g.fillRect(0, 0, W, H); };
-    blob(W * (0.22 - bg.px * 0.06), H * (0.05 - bg.py * 0.06), Math.max(W, H) * 0.62, tint, 0.16 + 0.05 * k);
-    blob(W * (0.92 - bg.px * 0.1), H * (0.3 - bg.py * 0.1), Math.max(W, H) * 0.5, [140, 96, 255], 0.13);
-    blob(W * (0.55 - bg.px * 0.08), H * (1.08 - bg.py * 0.08), Math.max(W, H) * 0.55, [255, 170, 60], 0.1);
-    // receding floor grid
-    const hz = H * 0.34 - bg.py * H * 0.05, vx = W / 2 - bg.px * W * 0.12, z = (t / 5200) % 1;
-    g.lineWidth = 1;
-    for (let i = 0; i < 12; i++) {
-      const p = (i + z) / 12, y = hz + (H - hz) * p * p;
-      g.strokeStyle = `rgba(${tint[0]},${tint[1]},${tint[2]},${(0.03 + 0.13 * p).toFixed(3)})`; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
-    }
-    g.strokeStyle = `rgba(${tint[0]},${tint[1]},${tint[2]},0.07)`; g.beginPath();
-    for (let i = -14; i <= 14; i++) { g.moveTo(vx + i * W * 0.02, hz); g.lineTo(vx + i * W * 0.2, H); }
-    g.stroke();
-    // slow data rain above the horizon
-    if (!api.reduced) for (const r of bg.rain) {
-      const y = ((r.o + t / 9000 * r.s) % 1.2 - 0.1) * H, x = r.x * W - bg.px * W * 0.05 * r.s, len = r.l * H;
-      const gr = g.createLinearGradient(0, y - len, 0, y); gr.addColorStop(0, 'rgba(120,255,214,0)'); gr.addColorStop(1, `rgba(${tint[0]},${tint[1]},${tint[2]},${(0.1 + 0.12 * r.s).toFixed(2)})`);
-      g.strokeStyle = gr; g.lineWidth = 1 + r.s; g.beginPath(); g.moveTo(x, y - len); g.lineTo(x, y); g.stroke();
-      g.fillStyle = `rgba(220,255,240,${(0.2 + 0.3 * r.s).toFixed(2)})`; g.fillRect(x - 1, y - 1, 2, 2);
-    }
+  /* ---------- Effects: painted pieces (wood chips, snow, leaves, glints, stars, shells, nuts) thrown around. Cosmetic. ---------- */
+  const FXS = { chip: [1, 2, 3, 4, 5, 6, 7, 8, 44, 45], puff: [9, 10, 11, 12, 13, 14, 15], flake: [17, 18, 19, 20, 21, 22, 23], leaf: [24, 25, 26, 27, 28, 29, 30], glint: [31, 32, 33, 34], swirl: [35, 36], star: [38, 39, 40, 41], shell: [46, 47, 48], acorn: [49, 50, 51, 52, 53], hazel: [54, 55, 56, 57, 58, 59, 60] };
+  const pick = a => a[(Math.random() * a.length) | 0];
+  const fxName = k => 'fx-' + String(pick(FXS[k])).padStart(2, '0');
+  let fxLive = 0;
+  const T = (x, y, r, s) => `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%) rotate(${r.toFixed(0)}deg) scale(${s})`;
+  function sprite(kind, x, y, o = {}) {
+    if (api.reduced || QUICK || fxLive > 90 || !root.animate) return;
+    const im = new Image(); im.src = IMG(fxName(kind)); im.alt = ''; im.className = 'hx-sp';
+    im.style.width = ((o.size || 0.3) * D * (0.7 + 0.6 * Math.random())).toFixed(1) + 'px';
+    els.fx.append(im); fxLive++;
+    const a = o.up ? -Math.PI / 2 + (Math.random() - 0.5) * (o.spread || 1.2) : Math.random() * 6.283, v = (o.power || D * 1.6) * (0.4 + 0.6 * Math.random());
+    const dx = Math.cos(a) * v + (o.jx ? (Math.random() - 0.5) * o.jx : 0), dy = Math.sin(a) * v, fall = o.fall == null ? D * 0.9 : o.fall;
+    const r0 = Math.random() * 360, r1 = r0 + (Math.random() - 0.5) * (o.spin || 300), x0 = x + (o.sx ? (Math.random() - 0.5) * o.sx : 0);
+    const an = im.animate([
+      { transform: T(x0, y, r0, 0.3), opacity: 0 },
+      { transform: T(x0 + dx * 0.55, y + dy * 0.55, (r0 + r1) / 2, 1), opacity: 1, offset: 0.3 },
+      { transform: T(x0 + dx, y + dy + fall, r1, 0.8), opacity: 0 }],
+    { duration: Math.max(60, (o.life || 700) * (0.75 + 0.5 * Math.random()) * SPD), delay: (o.delay || 0) * Math.random() * SPD, easing: 'cubic-bezier(.25,.6,.45,1)', fill: 'both' });
+    const done = () => { im.remove(); fxLive--; };
+    an.onfinish = done; an.oncancel = done;
   }
-
-  /* ---------- The chart: the history of the round's portfolio. Every candle is something that happened. ---------- */
-  const chart = { cv: null, g: null, w: 10, h: 10, dpr: 1, x0: 100, list: [], yMax: 200, yTo: 200, price: 0, priceTo: 0, dim: 0, dimTo: 0, vMax: 20, pulse: 0, flash: null };
-  const KCOL = { coin: C.green, diamond: C.cyan, grow: C.cyan, candle: '#b9ff5a', whale: C.blue, moon: C.violet, flat: '#55706b' };
-  function chartReset() { chart.list = []; chart.yTo = 200; chart.priceTo = 0; chart.dimTo = 0; chart.dim = 0; chart.vMax = 20; chart.flash = null; }
-  function chartPush(kind, from, to) {
-    chart.list.push({ kind, o: from, c: to, t0: now() });
-    chart.priceTo = to; chart.yTo = Math.max(200, Math.min(to, CAP) * 1.22); chart.vMax = Math.max(chart.vMax, to - from); chart.pulse = now();
-    if (kind === 'whale' || kind === 'candle' || kind === 'moon') {         // the instrument reacts to the big prints
-      chart.flash = { t0: now(), col: KCOL[kind] };
-      els.chart.style.setProperty('--jc', KCOL[kind]); kick(els.chart, 'jolt');
-    }
+  const burst = (x, y, kinds, n, o) => { for (let i = 0; i < n; i++) sprite(kinds[i % kinds.length], x, y, o); };
+  // one piece swelling in place and fading: a star on a big landing
+  function flare(x, y, kind, size, life) {
+    if (api.reduced || QUICK || !root.animate) return;
+    const im = new Image(); im.src = IMG(fxName(kind)); im.alt = ''; im.className = 'hx-sp'; im.style.width = (size * D).toFixed(1) + 'px';
+    els.fx.append(im); fxLive++;
+    const r = (Math.random() - 0.5) * 40;
+    const an = im.animate([{ transform: T(x, y, r, 0.2), opacity: 0 }, { transform: T(x, y, r + 20, 1.1), opacity: 1, offset: 0.25 }, { transform: T(x, y, r + 45, 1.35), opacity: 0 }], { duration: Math.max(60, (life || 520) * SPD), easing: 'ease-out', fill: 'both' });
+    const done = () => { im.remove(); fxLive--; };
+    an.onfinish = done; an.oncancel = done;
   }
-  function niceStep(v) { const p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
-  function drawChart(t) {
-    const g = chart.g, W = chart.w, H = chart.h, xs = root.dataset.sz === 'xs';
-    g.setTransform(chart.dpr, 0, 0, chart.dpr, 0, 0); g.clearRect(0, 0, W, H);
-    chart.yMax += (chart.yTo - chart.yMax) * 0.12; chart.price += (chart.priceTo - chart.price) * 0.22; chart.dim += (chart.dimTo - chart.dim) * 0.12;
-    const tagW = xs ? 4 : clamp(W * 0.085, 36, 64), x0 = chart.x0, x1 = W - tagW, y0 = H * (xs ? 0.14 : 0.12), yv = H * (xs ? 0.9 : 0.93), vh = xs ? 0 : H * 0.15, y1 = yv - vh - (xs ? 0 : H * 0.045), pw = x1 - x0, ph = y1 - y0;
-    const Y = v => y1 - Math.min(1.04, v / chart.yMax) * ph;
-    const idle = root.dataset.phase === 'idle', breath = 0.5 + 0.5 * Math.sin(t / 1400), live = chart.dim < 0.5;
-    // grid: drifts slowly so the terminal never looks frozen
-    g.lineWidth = 1;
-    const gx = clamp(pw / 9, 14, 60), drift = (t / 90) % gx;
-    g.strokeStyle = 'rgba(120,255,214,0.05)'; g.beginPath();
-    for (let x = W - drift; x > 0; x -= gx) { g.moveTo(Math.round(x) + .5, 0); g.lineTo(Math.round(x) + .5, H); }
-    g.stroke();
-    const step = niceStep(chart.yMax / 3.2);
-    g.font = `600 ${clamp(H * 0.075, 7, 11)}px "JetBrains Mono",monospace`; g.textAlign = 'left'; g.textBaseline = 'middle';
-    for (let v = step; v < chart.yMax * 1.02; v += step) {
-      const y = Math.round(Y(v)) + .5;
-      g.strokeStyle = 'rgba(120,255,214,0.075)'; g.beginPath(); g.moveTo(x0 - 6, y); g.lineTo(W, y); g.stroke();
-      if (!xs) { g.fillStyle = 'rgba(150,196,186,0.45)'; g.fillText((v / 100 >= 1000 ? (v / 100000) + 'K' : v / 100) + '×', x1 + 5, y); }
-    }
-    g.strokeStyle = 'rgba(120,255,214,0.2)'; g.beginPath(); g.moveTo(x0 - 6, Math.round(y1) + .5); g.lineTo(W, Math.round(y1) + .5); g.stroke();
-    if (vh) { g.strokeStyle = 'rgba(120,255,214,0.1)'; g.beginPath(); g.moveTo(x0 - 6, Math.round(yv) + .5); g.lineTo(W, Math.round(yv) + .5); g.stroke(); }
-
-    const L = chart.list, n = L.length, slots = Math.max(xs ? 9 : 12, n + 1), sw = pw / slots, bw = clamp(sw * 0.7, 1.5, 34);
-    if (!n) {
-      // nothing played yet: a flat line with a cursor waiting for the open
-      const cx = x0 + ((t / 26) % pw);
-      const grad = g.createLinearGradient(cx - 90, 0, cx, 0); grad.addColorStop(0, 'rgba(37,232,154,0)'); grad.addColorStop(1, 'rgba(37,232,154,0.8)');
-      g.strokeStyle = grad; g.lineWidth = 2; g.beginPath(); g.moveTo(Math.max(x0, cx - 90), y1 - 1); g.lineTo(cx, y1 - 1); g.stroke();
-      g.shadowColor = C.green; g.shadowBlur = 10; g.fillStyle = C.green; g.globalAlpha = 0.5 + 0.5 * breath; g.beginPath(); g.arc(cx, y1 - 1, xs ? 1.8 : 2.8, 0, 6.3); g.fill(); g.globalAlpha = 1; g.shadowBlur = 0;
-      if (!xs) {
-        g.font = `700 ${clamp(H * 0.085, 8, 12)}px "JetBrains Mono",monospace`; g.textAlign = 'center';
-        g.fillStyle = `rgba(111,144,137,${0.4 + 0.3 * breath})`;
-        if ('letterSpacing' in g) g.letterSpacing = '3px';
-        g.fillText('AWAITING THE OPEN', x0 + pw / 2, y0 + ph * 0.42);
-        if ('letterSpacing' in g) g.letterSpacing = '0px';
-      }
-      return;
-    }
-    const alive = 1 - chart.dim * 0.72, grow = c => easeOut(clamp((t - c.t0) / (280 * SPD + 1), 0, 1));
-    // area under the closes
-    g.beginPath(); g.moveTo(x0, y1);
-    L.forEach((c, i) => { g.lineTo(x0 + (i + 0.5) * sw, Y(c.o + (c.c - c.o) * grow(c))); });
-    g.lineTo(x0 + (n - 0.5) * sw, y1); g.closePath();
-    const ag = g.createLinearGradient(0, y0, 0, y1); ag.addColorStop(0, `rgba(37,232,154,${(0.24 + (idle ? 0.07 * breath : 0)) * alive})`); ag.addColorStop(1, 'rgba(37,232,154,0)');
-    g.fillStyle = ag; g.fill();
-    // candles and their volume bars
-    L.forEach((c, i) => {
-      const p = grow(c), x = x0 + (i + 0.5) * sw, yo = Y(c.o), yc = Y(c.o + (c.c - c.o) * p);
-      g.globalAlpha = alive;
-      if (c.kind === 'flat') { g.fillStyle = KCOL.flat; g.fillRect(x - bw / 2, Math.round(yo) - 1, bw, 2); g.globalAlpha = 1; return; }
-      const col = live ? KCOL[c.kind] || KCOL.coin : '#5d7a75', hgt = Math.max(3, yo - yc), fresh = 1 - clamp((t - c.t0) / (1100 * SPD + 1), 0, 1), lastOne = i === n - 1;
-      if (bw > 3) { g.strokeStyle = col; g.lineWidth = Math.max(1, bw * 0.1); g.beginPath(); g.moveTo(x, yo + Math.min(4, hgt * .2)); g.lineTo(x, yo - hgt - Math.min(7, hgt * 0.22 + 2)); g.stroke(); }
-      if (live && (fresh > 0 || lastOne)) { g.shadowColor = col; g.shadowBlur = 6 + 16 * (fresh > 0 ? fresh : 0.35 + 0.4 * breath); }
-      const bgd = g.createLinearGradient(x - bw / 2, 0, x + bw / 2, 0); bgd.addColorStop(0, col); bgd.addColorStop(0.5, live ? '#f4fffa' : col); bgd.addColorStop(1, col);
-      g.fillStyle = col; g.fillRect(x - bw / 2, yo - hgt, bw, hgt);
-      g.shadowBlur = 0;
-      g.globalAlpha = alive * 0.35; g.fillStyle = bgd; g.fillRect(x - bw / 2, yo - hgt, bw, hgt);
-      if (vh) {                                                       // volume: how big this print was, on a compressed scale
-        const vv = Math.sqrt(Math.min(1, (c.c - c.o) / chart.vMax)) * vh * p;
-        g.globalAlpha = alive * (0.4 + 0.5 * fresh); g.fillStyle = col; g.fillRect(x - bw / 2, yv - Math.max(1.5, vv), bw, Math.max(1.5, vv));
-      }
-      g.globalAlpha = 1;
-    });
-    // the price line, its last-price dot and tag
-    const py = clamp(Y(chart.price), 6, H - 6), lx = x0 + (n - 0.5) * sw, pl = 1 - clamp((t - chart.pulse) / (700 * SPD + 1), 0, 1);
-    g.setLineDash([3, 4]); g.lineDashOffset = -(t / 60) % 7; g.strokeStyle = live ? 'rgba(255,194,74,0.6)' : 'rgba(110,140,134,0.5)'; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(lx, Math.round(py) + .5); g.lineTo(x1, Math.round(py) + .5); g.stroke(); g.setLineDash([]);
-    if (live) {
-      g.strokeStyle = C.amber; g.globalAlpha = 0.25 + 0.5 * pl; g.lineWidth = 1.5; g.beginPath(); g.arc(lx, py, 3 + (1 - pl) * 9 + 2 * breath, 0, 6.3); g.stroke(); g.globalAlpha = 1;
-      g.shadowColor = C.amber; g.shadowBlur = 10; g.fillStyle = '#fff3d6'; g.beginPath(); g.arc(lx, py, xs ? 1.8 : 2.6, 0, 6.3); g.fill(); g.shadowBlur = 0;
-    }
-    if (!xs) {
-      const fs = clamp(H * 0.085, 8, 12), th = (fs + 7) * (1 + 0.22 * pl);
-      if (live) { g.shadowColor = C.amber; g.shadowBlur = 6 + 14 * pl; }
-      g.fillStyle = live ? C.amber : '#52706a'; g.beginPath(); g.roundRect(x1 + 1, py - th / 2, tagW - 3, th, 3); g.fill(); g.shadowBlur = 0;
-      g.fillStyle = '#1a1000'; g.font = `800 ${fs}px "JetBrains Mono",monospace`; g.textAlign = 'center';
-      const x = Math.min(chart.price, CAP) / 100;
-      g.fillText(x >= 1000 ? (x / 1000).toFixed(1) + 'K' : x >= 100 ? x.toFixed(0) : x.toFixed(x >= 10 ? 1 : 2), x1 + 1 + (tagW - 3) / 2, py + 0.5);
-    }
-    // a big print lights the whole instrument
-    if (chart.flash) {
-      const fp = Math.max(0, (t - chart.flash.t0) / (650 * SPD + 1));
-      if (fp >= 1) chart.flash = null;
-      else {
-        g.globalCompositeOperation = 'lighter'; g.globalAlpha = (1 - fp) * 0.5;
-        const fg = g.createRadialGradient(lx, py, 0, lx, py, pw * (0.25 + fp * 0.7)); fg.addColorStop(0, chart.flash.col); fg.addColorStop(1, 'rgba(0,0,0,0)');
-        g.fillStyle = fg; g.fillRect(0, 0, W, H);
-        g.globalAlpha = (1 - fp) * 0.9; g.strokeStyle = chart.flash.col; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, 0); g.lineTo(lx, H); g.stroke();
-        g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
-      }
-    }
-    // idle: a slow scan across the plot
-    if (idle && !api.reduced) {
-      const sx = x0 + ((t / 14) % (pw + 160)) - 80, sg = g.createLinearGradient(sx - 60, 0, sx + 60, 0);
-      sg.addColorStop(0, 'rgba(37,232,154,0)'); sg.addColorStop(0.5, 'rgba(37,232,154,0.07)'); sg.addColorStop(1, 'rgba(37,232,154,0)');
-      g.fillStyle = sg; g.fillRect(Math.max(x0, sx - 60), 0, 120, H);
-    }
-  }
-
-  /* ---------- Effects canvas: additive light, pooled sparks, streams. Cosmetic only. ---------- */
-  const fx = { cv: null, g: null, w: 10, h: 10, dpr: 1, items: [], last: 0 };
-  const PN = 380, pp = { x: new Float32Array(PN), y: new Float32Array(PN), vx: new Float32Array(PN), vy: new Float32Array(PN), life: new Float32Array(PN), max: new Float32Array(PN), size: new Float32Array(PN), grav: new Float32Array(PN), col: new Array(PN).fill('#fff'), next: 0, live: 0 };
-  function sparks(x, y, col, n, power, o = {}) {       // pooled particles; o.up = a fountain, o.grav in px/s2
-    if (api.reduced || QUICK) return;
-    for (let i = 0; i < n; i++) {
-      const k = pp.next; pp.next = (k + 1) % PN;
-      const a = o.up ? -Math.PI / 2 + (Math.random() - 0.5) * (o.spread || 1.2) : Math.random() * 6.283, s = power * (0.3 + 0.7 * Math.random());
-      pp.x[k] = x + (o.jx ? (Math.random() - 0.5) * o.jx : 0); pp.y[k] = y; pp.vx[k] = Math.cos(a) * s; pp.vy[k] = Math.sin(a) * s;
-      pp.max[k] = pp.life[k] = (o.life || 520) * (0.6 + 0.8 * Math.random()); pp.size[k] = (o.size || 1.6) * (0.6 + 0.8 * Math.random()) * Math.max(0.6, D / 64);
-      pp.grav[k] = o.grav == null ? 520 : o.grav; pp.col[k] = Array.isArray(col) ? col[i % col.length] : col;
-    }
-    pp.live = PN;
-  }
-  function fxAdd(dur, draw) { if (api.reduced || QUICK) return; if (fx.items.length > 70) fx.items.shift(); fx.items.push({ t0: now(), dur: Math.max(16, dur * SPD), draw }); }
-  function drawFx(t) {
-    const g = fx.g, dt = Math.min(50, t - fx.last), frozen = t < holdUntil; fx.last = t;
-    g.setTransform(fx.dpr, 0, 0, fx.dpr, 0, 0); g.clearRect(0, 0, fx.w, fx.h);
-    if (frozen) for (const it of fx.items) it.t0 += dt;
-    if (!fx.items.length && !pp.live) return;
-    g.globalCompositeOperation = 'lighter';
-    fx.items = fx.items.filter(it => { const p = (t - it.t0) / it.dur; if (p >= 1) return false; if (p >= 0) it.draw(g, p); return true; });
-    if (pp.live) {
-      let alive = 0; const s = dt / 1000;
-      g.lineCap = 'round';
-      for (let k = 0; k < PN; k++) {
-        if (pp.life[k] <= 0) continue;
-        if (!frozen) { pp.life[k] -= dt; pp.vy[k] += pp.grav[k] * s; pp.vx[k] *= 0.985; pp.x[k] += pp.vx[k] * s; pp.y[k] += pp.vy[k] * s; }
-        const a = clamp(pp.life[k] / pp.max[k], 0, 1); alive++;
-        g.globalAlpha = a; g.strokeStyle = pp.col[k]; g.lineWidth = pp.size[k] * (0.5 + a);
-        g.beginPath(); g.moveTo(pp.x[k] - pp.vx[k] * 0.025, pp.y[k] - pp.vy[k] * 0.025); g.lineTo(pp.x[k], pp.y[k]); g.stroke();
-      }
-      pp.live = alive;
-    }
-    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
-  }
-  const centre = c => { const r = cells[c].getBoundingClientRect(), b = root.getBoundingClientRect(); return { x: r.left - b.left + r.width / 2, y: r.top - b.top + r.height / 2 }; };
-  function ring(x, y, col, r1, life, width) {
-    fxAdd(life || 420, (g, p) => { g.globalAlpha = (1 - p) * 0.9; g.strokeStyle = col; g.lineWidth = (width || 2) * (1 - p) * (D / 60) + 0.6; g.beginPath(); g.arc(x, y, D * 0.42 + (r1 - D * 0.42) * easeOut(p), 0, 6.283); g.stroke(); });
-  }
-  function glow(x, y, col, r, life, peak) {           // soft additive light spilling over the neighbours
-    fxAdd(life || 380, (g, p) => {
-      const gr = g.createRadialGradient(x, y, 0, x, y, r * (0.6 + 0.4 * easeOut(p))); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
-      g.globalAlpha = (1 - p) * (peak || 0.55); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
-    });
-  }
-  function stars(x, y, col, n, spread, life) {       // four-point sparkles (the Diamond)
-    const ps = Array.from({ length: n }, () => ({ dx: (Math.random() - 0.5) * spread, dy: (Math.random() - 0.5) * spread, s: 0.5 + Math.random(), d: Math.random() * 0.4 }));
-    fxAdd(life || 620, (g, p) => {
-      g.fillStyle = col;
-      for (const q of ps) {
-        const lp = clamp((p - q.d) / 0.6, 0, 1); if (lp <= 0 || lp >= 1) continue;
-        const s = Math.sin(lp * Math.PI) * q.s * D * 0.14, px = x + q.dx, py = y + q.dy - lp * D * 0.12;
-        g.globalAlpha = Math.sin(lp * Math.PI);
-        g.beginPath(); g.moveTo(px, py - s); g.quadraticCurveTo(px, py, px + s, py); g.quadraticCurveTo(px, py, px, py + s); g.quadraticCurveTo(px, py, px - s, py); g.quadraticCurveTo(px, py, px, py - s); g.fill();
-      }
-    });
-  }
-  function stream(a, b, delay, col) {                // motes pulled along a curve from a to b (the Whale)
-    const mx = (a.x + b.x) / 2 + (a.y - b.y) * 0.22, my = (a.y + b.y) / 2 + (b.x - a.x) * 0.22;
-    const ps = Array.from({ length: 8 }, (_, i) => ({ d: i * 0.055, r: 1.2 + Math.random() * 1.8, j: (Math.random() - 0.5) * D * 0.18 }));
-    const life = 620 + delay;
-    fxAdd(life, (g, p) => {
-      g.fillStyle = col;
-      for (const q of ps) {
-        const lp = clamp((p * life - delay) / 520 - q.d, 0, 1); if (lp <= 0 || lp >= 1) continue;
-        const e = lp * lp, u = 1 - e, x = u * u * a.x + 2 * u * e * mx + e * e * b.x, y = u * u * a.y + 2 * u * e * my + e * e * b.y + q.j * u;
-        g.globalAlpha = 0.9 * Math.sin(lp * Math.PI); g.beginPath(); g.arc(x, y, q.r * (D / 60) * (1.2 - e * 0.6), 0, 6.283); g.fill();
-      }
-    });
-  }
-  function streaks(life, cols) {                     // the whole stage rushing upward
-    const cs = cols || [C.green, C.green, C.violet];
-    const ps = Array.from({ length: 50 }, (_, i) => ({ x: Math.random(), y: Math.random(), l: 0.06 + Math.random() * 0.2, s: 0.6 + Math.random() * 1.6, c: cs[i % cs.length] }));
-    fxAdd(life, (g, p) => {
-      const a = Math.sin(Math.min(1, p * 1.15) * Math.PI);
-      for (const q of ps) {
-        const y = ((q.y + p * q.s * 2.2) % 1.2) * fx.h - fx.h * 0.1;
-        g.globalAlpha = a * 0.5; g.strokeStyle = q.c; g.lineWidth = 1.6; g.beginPath(); g.moveTo(q.x * fx.w, y); g.lineTo(q.x * fx.w, y + q.l * fx.h * (0.4 + a)); g.stroke();
-      }
-    });
-  }
-  function flashAll(col, peak, life) { fxAdd(life || 260, (g, p) => { g.globalAlpha = (1 - p) * (peak || 0.2); g.fillStyle = col; g.fillRect(0, 0, fx.w, fx.h); }); }
+  // pieces falling from the top over the whole stage
+  function rain(kinds, n, life) { for (let i = 0; i < n; i++) sprite(kinds[i % kinds.length], Math.random() * view.w, -D * 0.4, { power: D * 0.5, fall: view.h * 1.05, life: life || 1600, delay: (life || 1600) * 0.6, size: 0.34, spin: 500 }); }
+  function fxClear() { els.fx.querySelectorAll('img').forEach(i => { if (i.getAnimations) i.getAnimations().forEach(a => a.cancel()); i.remove(); }); fxLive = 0; }
   function shake(px, ms) { if (!api.reduced && !QUICK && root.animate) root.animate([{ transform: 'translate(0,0)' }, { transform: `translate(${px}px,${-px * .6}px)` }, { transform: `translate(${-px * .7}px,${px * .5}px)` }, { transform: `translate(${px * .4}px,${px * .3}px)` }, { transform: 'translate(0,0)' }], { duration: Math.max(30, ms * SPD), easing: 'ease-out' }); }
-  // hit-stop: the picture freezes for a few frames on the biggest impacts
+  // hit-stop: the picture holds for a few frames on the biggest impacts
   function hold(ms) { if (api.reduced || QUICK || ms <= 0) return 0; const d = ms * Math.min(1, SPD * 1.4); holdUntil = now() + d; root.classList.add('hold'); return d; }
-  const holdSleep = (ctx, ms, extra) => ctx.sleep(hold(ms) / Math.max(SPD, 0.05) + (extra || 0));   // freeze, and wait it out
+  const holdSleep = (ctx, ms, extra) => ctx.sleep(hold(ms) / Math.max(SPD, 0.05) + (extra || 0));
+  const centre = c => { const r = cells[c].getBoundingClientRect(), b = root.getBoundingClientRect(); return { x: r.left - b.left + r.width / 2, y: r.top - b.top + r.height / 2 }; };
+  const heroAt = () => { const r = els.hero.getBoundingClientRect(), b = root.getBoundingClientRect(); return { x: r.left - b.left + r.width / 2, y: r.top - b.top + r.height * 0.4 }; };
 
   function frame(t) {
     requestAnimationFrame(frame);
@@ -572,42 +267,117 @@
       const p = clamp((t - hero.t0) / hero.dur, 0, 1);
       hero.shown = hero.from + (hero.to - hero.from) * easeOut(p);
       if (p >= 1) { hero.shown = hero.to; hero.live = false; }
-      els.value.textContent = fmtHero(Math.round(hero.shown / 10) * 10);
+      showTotal(Math.round(hero.shown / 10) * 10);
     }
-    drawBg(t); drawChart(t); drawFx(t);
+    moveHero(t); ambientSnow(t); moveBg(t); glint(t); idlePeek(t);
   }
 
-  /* ---------- HUD pieces ---------- */
-  function setHero(v, animate) {
-    hero.to = v;
-    if (animate && !api.reduced) { hero.from = hero.shown; hero.t0 = now(); hero.dur = Math.max(30, 380 * SPD); hero.live = true; }
-    else { hero.shown = v; hero.live = false; els.value.textContent = fmtHero(v); }
-    els.sub.textContent = fmtHero(v);
+  /* ---------- The squirrel: one drawing at a time, moved with weight (as Anvil Heart moves its smith) ----------
+   * Every reaction is a move of the whole body from his feet: wind-up, action, settle. He breathes and sways all the time.
+   * The drawing changes only with the mood of the round (6 faces), never on a single nut, and the change is hidden at
+   * the deepest squash of a move with a 65 ms crossfade (standard 5.7: never a straight swap between two drawings). */
+  const MOVE = { hop: 620, hug: 720, cheer: 1150, slump: 950, flinch: 560, settle: 440 };
+  const SWAP_AT = { hop: 0.18, hug: 0.3, cheer: 0.16, slump: 0.35, flinch: 0.2, settle: 0.4 };
+  let baseFace = 'idle', faceNow = 'idle', faceWant = 'idle', move = null;
+  function swapFace(n) {
+    faceNow = n;
+    const [a, b] = els.faces, want = IMG('hero-miser');   // one drawing for now: the old miser beside the board (Lidor, 2026-12-04)
+    if (a.src.endsWith(want)) return;
+    const go = () => {
+      if (faceNow !== n) return;
+      for (const [el, o] of [[b, '1'], [a, '0']]) { el.style.transition = api.reduced ? 'none' : 'opacity 65ms linear'; el.style.opacity = o; }
+      els.faces = [b, a];
+    };
+    b.onload = null; b.style.transition = 'none'; b.style.opacity = '0';
+    if (b.src.endsWith(want) && b.complete && b.naturalWidth) go(); else { b.onload = () => { b.onload = null; go(); }; b.src = want; }
   }
+  function act(kind, rate) {
+    if (api.reduced || QUICK) { if (faceWant !== faceNow) swapFace(faceWant); return; }
+    if (move && !move.swapped && faceWant !== faceNow) swapFace(faceWant);
+    move = { kind, t0: now(), dur: MOVE[kind] * (rate || 1) * Math.max(0.55, SPD), swapped: false };
+  }
+  function setBase(n, kind) { baseFace = n; faceWant = n; if (kind) act(kind); else swapFace(n); }
+  const hump = (p, a, b) => (p <= a || p >= b ? 0 : Math.sin(Math.PI * (p - a) / (b - a)));
+  function moveHero(t) {
+    const s = t / 1000;
+    let sy = 1 + Math.sin(s * 1.9) * 0.008, sx = 1 - Math.sin(s * 1.9) * 0.004, rot = Math.sin(s * 0.9) * 0.6, dy = 0;
+    if (baseFace === 'panic') rot += Math.sin(s * 38) * 1.1;          // he trembles while the last respin runs
+    if (move && !api.reduced) {
+      const p = (t - move.t0) / move.dur, k = move.kind;
+      if (!move.swapped && p >= SWAP_AT[k]) { move.swapped = true; if (faceWant !== faceNow) swapFace(faceWant); }
+      if (p >= 1) move = null;
+      else if (k === 'hop' || k === 'cheer') {
+        const big = k === 'cheer' ? 1.8 : 1, crouch = hump(p, 0, 0.22), air = hump(p, 0.18, 0.72), land = hump(p, 0.7, 0.92);
+        sy += -crouch * 0.09 * big + air * 0.05 * big - land * 0.07; sx += crouch * 0.06 * big - air * 0.03 + land * 0.05; dy = -air * 0.07 * big;
+        if (k === 'cheer') rot += Math.sin(p * Math.PI * 4) * 3 * air;
+      } else if (k === 'hug') {
+        const d = hump(p, 0, 1); sy -= d * 0.06; sx += d * 0.05; rot += Math.sin(p * Math.PI * 6) * 1.5 * d;
+      } else if (k === 'slump') {
+        const d = Math.sin(Math.PI * Math.pow(p, 0.6)); sy -= d * 0.08; sx += d * 0.04; rot -= d * 4; dy = d * 0.03;
+      } else if (k === 'flinch') {
+        const d = hump(p, 0, 1); sy += d * 0.035; sx -= d * 0.02; rot += Math.sin(p * Math.PI * 5) * 3 * d; dy = -d * 0.02;
+      } else {
+        const d = hump(p, 0, 1); sy -= d * 0.04; sx += d * 0.03;
+      }
+    }
+    els.hero.style.transform = `translateY(${(dy * 100).toFixed(2)}%) rotate(${rot.toFixed(2)}deg) scale(${sx.toFixed(4)},${sy.toFixed(4)})`;
+  }
+
+  /* ---------- Snow falling all the time behind the board (painted flakes). Cosmetic. ---------- */
+  let snowNext = 0, snowLive = 0;
+  function ambientSnow(t) {
+    if (api.reduced || t < snowNext || snowLive > 26 || !root.animate) return;
+    snowNext = t + 380 + Math.random() * 380;
+    const im = new Image(); im.src = IMG(fxName('flake')); im.className = 'hx-sn'; im.alt = '';
+    const sz = clamp(view.h * (0.012 + Math.random() * 0.018), 6, 28), x = Math.random() * view.w, sway = (Math.random() - 0.5) * view.w * 0.08;
+    im.style.width = sz.toFixed(1) + 'px'; im.style.opacity = (0.55 + Math.random() * 0.4).toFixed(2);
+    els.amb.append(im); snowLive++;
+    const a = im.animate([
+      { transform: `translate(${x.toFixed(0)}px,${-sz}px) rotate(0deg)` },
+      { transform: `translate(${(x + sway).toFixed(0)}px,${(view.h * 0.5).toFixed(0)}px) rotate(${(180 * Math.random()).toFixed(0)}deg)` },
+      { transform: `translate(${(x - sway * 0.4).toFixed(0)}px,${(view.h + sz).toFixed(0)}px) rotate(${(360 * Math.random()).toFixed(0)}deg)` }],
+    { duration: 7000 + Math.random() * 6000, easing: 'linear' });
+    const done = () => { im.remove(); snowLive--; };
+    a.onfinish = done; a.oncancel = done;
+  }
+  const GW = { '.': 0.33, ',': 0.33, x: 0.58, '1': 0.52 };
+  function fitTotal() {
+    const el = els.value, s = el._t || '';
+    if (!s || !el._bw) return;
+    let u = 0; for (const ch of s) u += (GW[ch] ?? 0.65) - 0.09;
+    const gh = Math.min(el._bh, el._bw * 0.96 / Math.max(u, 0.5));
+    el.style.setProperty('--gh', gh.toFixed(1) + 'px'); el.style.paddingBottom = ((el._bh - gh) / 2).toFixed(1) + 'px';
+  }
+  const showTotal = v => { digits(els.value, v > 0 ? fmtHero(v) : ''); fitTotal(); };
+  let heroOff = 0;
+  function setHero(v, animate) {
+    v += heroOff; hero.to = v;
+    if (animate && !api.reduced) { hero.from = hero.shown; hero.t0 = now(); hero.dur = Math.max(30, 380 * SPD); hero.live = true; }
+    else { hero.shown = v; hero.live = false; showTotal(v); }
+  }
+  const showWin = (ctx, st) => ctx.setWin(ctx.units(Math.min(st.total + heroOff, CAP)), true);
   function bump() { kick(els.value, 'bump'); }
-  function setStatus(text, tone) { els.status.lastElementChild.textContent = text; els.status.dataset.tone = tone || ''; }
   function setPhase(p) { root.dataset.phase = p; }
-  function setLeds(n, using) { leds.forEach((l, i) => { l.className = i === using ? 'use' : i < n ? 'on' : ''; }); }
+  // the FIRST FROST rule of this HODL, as a small painted reminder beside the snowflakes
+  function setRule(rule) { const r = els.rule; if (!r) return; if (rule && window.HODLWheel) { r.src = HODLWheel.ruleIcon(rule); r.hidden = false; kick(r, 'pulse'); } else { r.hidden = true; r.removeAttribute('src'); } }
+  // the snowflakes: the respins left (3, or 4 and 5 under a FIRST FROST rule). The one being used falls.
+  let ledN = 0;
+  function setLedMax(n) { n = clamp(n || 3, 3, 5); if (n === ledN) return; ledN = n; leds.forEach((l, i) => { l.hidden = i >= n; }); if (root) layout(); }
+  function setLeds(n, using) { leds.forEach((l, i) => { const want = IMG(i === using ? 'snow-fall' : i < n ? 'snow-on' : 'snow-off'); if (!l.src.endsWith(want)) l.src = want; l.classList.toggle('use', i === using); }); }
   function setCount(n) {
-    els.count.firstChild.nodeValue = String(n).padStart(2, '0'); els.slots.textContent = n + '/20';
-    for (const list of [meter, strip]) list.forEach((m, i) => { m.classList.toggle('on', i < n); m.classList.toggle('near', n >= 13 && i >= n); });
     root.style.setProperty('--charge', (n / CELLS).toFixed(2));
     root.classList.toggle('charged', n >= 13); root.classList.toggle('full', n >= CELLS);
   }
-  const FICON = { coin: 'copper', diamond: 'diamond', candle: 'candle', whale: 'whale', moon: 'moon', grow: 'grow' };
-  function addFill(kind, name, text, icon) {
-    const row = api.h('div', { class: 'hx-fill f-' + kind, html: art(icon || FICON[kind], 'hx-fi') }, api.h('span', { text: name }), api.h('b', { text }));
-    els.fills.prepend(row);
-    while (els.fills.children.length > 14) els.fills.lastChild.remove();
-  }
+  // a number popping out of a slot (+0.5x, x2), in the painted digits
   function pop(c, text, cls) {
-    const p = api.h('span', { class: 'hx-pop ' + (cls || ''), text });
+    const p = digitsEl(text, 'hx-pop ' + (cls || ''));
     cells[c].append(p);
     p.addEventListener('animationend', () => p.remove());
   }
+  // a painted title (and anything with it) over the board for a moment
   async function showCard(ctx, cls, html, ms) {
     const card = els.card, g = gen;
-    card.className = 'hx-card ' + cls; card.innerHTML = '<div class="hx-card-in">' + html + '</div>'; card.hidden = false;
+    card.className = 'hx-card ' + cls; card.innerHTML = html; card.hidden = false;
     await ctx.sleep(ms);
     if (g !== gen) return;
     card.classList.add('out'); await ctx.sleep(180);
@@ -615,38 +385,37 @@
   }
 
   /* ---------- Tokens ---------- */
-  const MOVES = ['strike', 'rise', 'pulse', 'flip'];   // token moves share the transform, so only one at a time
+  const MOVES = ['strike', 'rise', 'pulse', 'flip', 'jump'];   // token moves share the transform, so only one at a time
   function kick(el, cls) {
     if (MOVES.includes(cls)) el.classList.remove(...MOVES); else el.classList.remove(cls);
     void el.offsetWidth; el.classList.add(cls);
   }
-  const colOf = tok => (tok.k === 'whale' ? C.blue : tok.k === 'candle' ? C.green : tok.k === 'diamond' ? C.cyan : C[tok.tier]);
+  const artOf = tok => (tok.k === 'diamond' ? sproutArt(tok.grows) : TIER_ART[tok.tier]);
   function txt(tok, v) {
-    const s = tok.k === 'whale' && v === 0 ? '' : fmtVal(v), short = s.length && s.length <= 3;
-    tok.val.textContent = s;
-    if (short) tok.val.append(api.h('i', { text: '×' }));
-    tok.el.dataset.len = String(clamp(s.length + (short ? 1 : 0), 3, 7));
+    const s = tok.k === 'whale' && v === 0 ? '' : fmtVal(v), short = s.length && s.length <= 3, out = short ? s + 'x' : s;
+    digits(tok.val, out);
+    tok.val.style.setProperty('--vk', out.length <= 4 ? '.34' : out.length === 5 ? '.28' : out.length === 6 ? '.24' : '.2');
   }
+  function setPic(tok) { const want = IMG(artOf(tok)); if (!tok.pic.src.endsWith(want)) tok.pic.src = want; }
   function setVal(tok, v) {
     tok.v = v;
     const tier = tok.k === 'coin' ? tierOf(v) : tok.k, up = tok.tier && tier !== tok.tier;
     if (tier !== tok.tier) {
       if (tok.tier) tok.el.classList.remove('t-' + tok.tier);
-      tok.el.classList.add('t-' + tier); tok.use.setAttribute('href', '#hx-' + tier); tok.tier = tier;
-      cells[tok.c].style.setProperty('--tc', colOf(tok));
+      tok.el.classList.add('t-' + tier); tok.tier = tier; setPic(tok);
     }
     txt(tok, v);
     return up;
   }
   function mint(c, k, v) {
     const el = api.h('div', { class: 'hx-tok k-' + k, style: `--sd:${-((c * 37) % 50) / 10}s` });
-    el.innerHTML = art(k === 'coin' ? tierOf(v) : k, 'hx-art') + '<i class="hx-shine"></i><b class="hx-val"></b>';
-    const tok = { c, k, v: 0, el, val: el.querySelector('.hx-val'), use: el.querySelector('use'), tier: '', grows: 0 };
+    el.innerHTML = '<img class="hx-art" alt="" draggable="false"><span class="hx-val dg"></span>';
+    const tok = { c, k, v: 0, el, val: el.querySelector('.hx-val'), pic: el.querySelector('.hx-art'), tier: '', grows: 0 };
     setVal(tok, v);
     cells[c].append(el); cells[c].classList.add('full'); tokens[c] = tok;
     return tok;
   }
-  // the printed number ticks from one value to another (the material is already the final one)
+  // the printed number ticks from one value to another (the picture is already the final one)
   function countTo(tok, from, v, ms) {
     const g = gen, t0 = now(), dur = Math.max(30, ms * SPD);
     if (api.reduced || QUICK) { txt(tok, v); return; }
@@ -660,153 +429,192 @@
     step();
   }
   function clearBoard() {
-    for (let c = 0; c < CELLS; c++) { if (tokens[c]) tokens[c].el.remove(); tokens[c] = null; model[c] = 0; cells[c].className = 'hx-cell'; }
-    root.querySelectorAll('.hx-pop,.hx-fly,.hx-beam,.hx-tok').forEach(e => e.remove());
+    for (let c = 0; c < CELLS; c++) { if (tokens[c]) tokens[c].el.remove(); tokens[c] = null; model[c] = 0; cells[c].className = 'hx-cell'; setDud(c, false); }
+    root.querySelectorAll('.hx-pop,.hx-fly,.hx-beam,.hx-tok,.hx-peek').forEach(e => e.remove()); peekAt = -1;
     els.board.className = 'hx-board';
   }
   function resetStage() {
     gen++; holdUntil = 0;
-    clearBoard(); chartReset(); fx.items = []; pp.life.fill(0); pp.live = 0;
-    els.fills.replaceChildren(); els.card.hidden = true; els.win.hidden = true;
-    setHero(0); setLeds(0); setCount(0); setStatus('STANDBY');
-    els.label.textContent = 'PORTFOLIO'; setPhase('idle'); els.hero.dataset.state = ''; root.classList.remove('last', 'hold', 'winning');
+    clearBoard(); fxClear();
+    els.card.hidden = true; els.win.hidden = true;
+    heroOff = 0; setLedMax(3); setHero(0); setLeds(0); setCount(0); setRule(null);
+    if (window.HODLWheel) HODLWheel.clear();
+    setPhase('idle'); if (baseFace !== 'idle') setBase('idle', 'settle'); root.classList.remove('last', 'hold', 'winning');
   }
   const filled = () => tokens.reduce((s, t) => s + (t ? 1 : 0), 0);
-  const NAME = { coin: 'COIN', diamond: 'DIAMOND', candle: 'CANDLE', whale: 'WHALE' };
   const WEIGHT = { copper: 0, silver: 1, gold: 2, holo: 3, whale: 2, candle: 1, diamond: 1 };
-  const lit = (c, col) => { const el = cells[c]; if (!el) return; el.style.setProperty('--lit', col); kick(el, 'lit'); };
+  // what flies off a token when it lands
+  const BITS = { copper: ['chip', 'shell'], silver: ['chip', 'shell', 'leaf'], gold: ['acorn', 'glint', 'chip'], holo: ['star', 'glint', 'flake'], diamond: ['leaf', 'glint'], candle: ['glint', 'leaf'], whale: ['star', 'leaf', 'hazel'] };
 
-  // One token is struck into its slot: drop, squash, shockwave, light on the neighbours. Returns how hard it hit (0-3).
+  // One token drops into its hollow: squash, chips, a star on the big ones. Returns how hard it hit (0-3).
   function strike(t, st) {
-    cells[t.c].classList.remove('roll', 'tense');
-    const tok = mint(t.c, t.k, t.v), p = centre(t.c), n = filled(), w = WEIGHT[tok.tier], col = colOf(tok), cx = t.c % COLS;
+    cells[t.c].classList.remove('roll', 'tense', 'dud');
+    const tok = mint(t.c, t.k, t.v), p = centre(t.c), n = filled(), w = t.k === 'coin' ? (t.v >= 2500 ? 3 : t.v >= 500 ? 2 : t.v >= 100 ? 1 : 0) : WEIGHT[tok.tier];
     model[t.c] = t.v;
-    kick(tok.el, t.k === 'whale' ? 'rise' : 'strike'); kick(tok.el, 'shine'); kick(cells[t.c], 'hit');
+    kick(tok.el, t.k === 'whale' ? 'rise' : 'strike'); kick(cells[t.c], 'hit'); shove(t.c, w);
     tok.el.style.setProperty('--w', String(w));
     if (st.locked) tok.el.classList.add('locked');
-    if (cx > 0) lit(t.c - 1, col); if (cx < COLS - 1) lit(t.c + 1, col); lit(t.c - COLS, col); lit(t.c + COLS, col);
-    glow(p.x, p.y, col, D * (1.5 + w * 0.5), 380 + w * 90, 0.4 + w * 0.1);
-    ring(p.x, p.y, col, D * (0.95 + w * 0.3), 380 + w * 70, 2.5 + w);
-    if (w >= 2) ring(p.x, p.y, '#ffffff', D * (1.5 + w * 0.45), 520 + w * 80, 2);
-    sparks(p.x, p.y + D * 0.2, [col, '#ffffff', col], 6 + w * 9, D * (3 + w * 1.6), { life: 420 + w * 120, grav: 900 });
-    if (t.k === 'diamond') stars(p.x, p.y, '#e8fbff', 8, D * 0.95);
-    if (t.k === 'whale') snd.whaleRise();
-    else { snd.strike(n, w); if (t.k === 'candle') SFX.tone({ f: 880, d: 0.1, type: 'square', g: 0.03, when: 0.03 }); if (t.k === 'diamond') snd.diamond(0); }
-    if (w >= 2 && t.k !== 'whale') { shake(clamp(D * 0.03 * w, 1.5, 6), 240 + w * 60); flashAll(col, 0.06 + w * 0.04, 260); bump(); }
-    if (t.v > 0) {
-      countTo(tok, 0, t.v, 200 + w * 70);
-      chartPush(t.k, st.total, st.total + t.v); st.total += t.v;
-      addFill(t.k, NAME[t.k], '+' + fmtVal(t.v) + '×', t.k === 'coin' ? tok.tier : t.k);
-    }
+    burst(p.x, p.y + D * 0.15, BITS[tok.tier], 4 + w * 3, { power: D * (1.3 + w * 0.5), life: 560 + w * 120, size: 0.26 + w * 0.03 });
+    if (w >= 2) flare(p.x, p.y, 'star', 1.1 + w * 0.25, 520 + w * 80);
+    if (t.k === 'whale') sfx('whaleRise');
+    else { sfx('strike', { count: n, weight: w, col: t.c }); if (t.k === 'diamond') sfx('diamond', { step: 0 }); }
+    if (w >= 2 && t.k !== 'whale') { shake(clamp(D * 0.03 * w, 1.5, 6), 240 + w * 60); bump(); act('hop'); }
+    if (t.v > 0) { countTo(tok, 0, t.v, 200 + w * 70); st.total += t.v; }
     setCount(n);
     return t.k === 'whale' ? 0 : w;
   }
-  // gold and holo strikes are events: the picture holds for a beat
+  function shove(c, w) {
+    if (api.reduced || QUICK || !root.animate) return;
+    const r0 = (c / COLS) | 0, c0 = c % COLS, amp = D * (0.05 + 0.035 * w);
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+      const r = r0 + dr, col = c0 + dc; if (r < 0 || r >= ROWS || col < 0 || col >= COLS) continue;
+      const n = r * COLS + col, el = tokens[n] ? tokens[n].el : cells[n].classList.contains('dud') ? cells[n].dud : null;
+      if (!el || !el.animate) continue;
+      const k = dr && dc ? 0.55 : 1, x = dc * amp * k, y = dr * amp * k - amp * 0.6 * k, rot = (dc || (Math.random() < 0.5 ? -1 : 1)) * (4 + w * 3) * k;
+      el.animate([{ transform: 'none' }, { transform: `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${rot.toFixed(1)}deg)`, offset: 0.3 }, { transform: 'none' }],
+        { duration: Math.max(60, (300 + w * 60) * SPD), delay: 40 * SPD, easing: 'cubic-bezier(.3,.7,.4,1)', composite: 'add' });
+    }
+  }
+  // every so often one nut on the board catches the light: gold and crystal often, copper now and then
+  const SHINE = { copper: 0.2, silver: 0.4, gold: 0.85, holo: 1, whale: 0.7, candle: 0.6, diamond: 0.6 };
+  let lastGlint = 0;
+  function glint(t) {
+    if (t - lastGlint < 520 || api.reduced || QUICK || root.classList.contains('hold')) return;
+    lastGlint = t;
+    const live = tokens.filter(Boolean); if (!live.length) return;
+    const tok = live[(Math.random() * live.length) | 0];
+    if (Math.random() > (SHINE[tok.tier] ?? 0.3)) return;
+    const p = centre(tok.c);
+    flare(p.x - D * (0.08 + Math.random() * 0.16), p.y - D * (0.1 + Math.random() * 0.18), tok.tier === 'holo' ? 'star' : 'glint', 0.34 + Math.random() * 0.16, 620);
+  }
+  // gold and crystal landings are events: the picture holds for a beat
   async function impact(w, ctx) { if (w >= 2) await holdSleep(ctx, w === 2 ? 70 : 130, w === 3 ? 160 : 60); }
-  // A token turns over and shows a new value (Candle doubling, the moon).
+  // A token turns over and shows a new value (the mushroom's doubling, the moon).
   function flipTo(tok, v, label, ctx, k) {
     const g = gen;
     kick(tok.el, 'flip'); pop(tok.c, label, 'x');
-    snd.double(k || 0);
+    sfx('double', { k: k || 0 });
     ctx.sleep(130).then(() => {
       if (g !== gen || tokens[tok.c] !== tok) return;
-      const from = tok.v, up = setVal(tok, v); kick(tok.el, 'shine'); countTo(tok, from, v, 220);
-      if (up) { const p = centre(tok.c), col = colOf(tok); ring(p.x, p.y, col, D * 1.3, 460, 3); sparks(p.x, p.y, [col, '#fff'], 14, D * 4, { grav: 700 }); glow(p.x, p.y, col, D * 2, 420, 0.5); snd.upgrade(); }
+      const from = tok.v, up = setVal(tok, v); countTo(tok, from, v, 220);
+      if (up) { const p = centre(tok.c); flare(p.x, p.y, 'star', 1.3, 520); burst(p.x, p.y, ['glint', 'acorn'], 6, { power: D * 1.8 }); sfx('upgrade'); }
     });
   }
   const sync = () => { for (let c = 0; c < CELLS; c++) if (tokens[c] && tokens[c].v !== model[c]) setVal(tokens[c], model[c]); };
-  // empty slots roll like a ticker until they resolve
-  const rollOn = () => { for (let c = 0; c < CELLS; c++) if (!tokens[c]) { cells[c].classList.remove('miss'); cells[c].classList.add('roll'); } };
-  const rollOff = c => { const el = cells[c]; if (el.classList.contains('roll')) { el.classList.remove('roll', 'tense'); kick(el, 'miss'); } };
+  // empty hollows wait (a slow shiver) until they resolve
+  const rollOn = () => { for (let c = 0; c < CELLS; c++) if (!tokens[c]) { cells[c].classList.remove('miss', 'dud'); cells[c].classList.add('roll'); } };
+  const rollOff = c => { const el = cells[c]; if (el.classList.contains('roll')) { el.classList.remove('roll', 'tense'); kick(el, 'miss'); setDud(c, true); } };
+
+  /* ---------- The squirrel peeking out of an empty hollow (Lidor, 2026-12-04: "גם וגם") ----------
+   * He rises out of the board's own hollow (his picture is cut flat under the chest; the hollow's dark inside hides the rest),
+   * then sinks back. Never two at once.
+   * look: he checks the board. grab: a gold nut landed. duck: the last respin. cheer: a nut landed in HODL. */
+  const PEEKS = true;    // redone 2026-12-04: he rises out of the hollow (the first peeks, each in its own hollow, were rejected)
+  let peekAt = -1, peekNext = 0;
+  function peek(kind, ms, prefer) {
+    if (!PEEKS || peekAt >= 0 || QUICK) return;
+    const free = []; for (let c = 0; c < CELLS; c++) if (!tokens[c] && !cells[c].classList.contains('roll')) free.push(c);
+    if (!free.length) return;
+    // nearest to the cell asked for (a neighbour of the nut that landed), or any
+    const c = prefer == null ? pick(free) : free.reduce((a, b) => (dist(b, prefer) < dist(a, prefer) ? b : a));
+    const im = api.h('div', { class: 'hx-peek' }), clip = api.h('div', { class: 'hx-peek-clip' });
+    clip.append(api.h('img', { class: 'hx-peek-im', src: IMG('peek-' + kind), alt: '', draggable: 'false' }));
+    im.append(clip, api.h('img', { class: 'hx-peek-rim', src: IMG('hole'), alt: '', draggable: 'false' }));   // the hollow's front rim, over him
+    cells[c].append(im); peekAt = c; cells[c].classList.add('peeking'); sfx('peek', { mood: kind });
+    { const q = centre(c); burst(q.x, q.y, ['glint', 'leaf', 'acorn'], 7, { up: true, power: D * 1.6, life: 650, size: 0.3 }); }
+    const g = gen;
+    setTimeout(() => { if (g !== gen || !im.isConnected) return; im.classList.add('out'); setTimeout(() => { im.remove(); cells[c].classList.remove('peeking'); if (peekAt === c) peekAt = -1; }, 360); }, Math.max(300, ms * Math.max(SPD, 0.5)));
+  }
+  const dist = (a, b) => Math.hypot(((a / COLS) | 0) - ((b / COLS) | 0), (a % COLS) - (b % COLS)) + (a === b ? 9 : 0);
+  // now and then, between spins, he checks the board from a random hollow
+  function idlePeek(t) {
+    if (t < peekNext) return;
+    peekNext = t + 7000 + Math.random() * 6000;
+    if (root.dataset.phase === 'idle' && !api.reduced) peek('look', 1600);
+  }
 
   /* ---------- Playback of each event ---------- */
   async function playOpen(e, ctx, st) {
-    setPhase('open'); setStatus('THE OPEN', 'amber'); els.label.textContent = 'THE OPEN'; els.hero.dataset.state = 'pending'; setMusic(1);
-    rollOn(); snd.roll();
-    await ctx.sleep(460);
+    setPhase('open'); setMusic(1);
+    rollOn(); sfx('roll');
+    await ctx.sleep(760);
     let seen = 0;
     for (let col = 0; col < COLS; col++) {
-      const tense = seen === 2;                     // one token short of HODL with columns still to open
-      if (tense) { for (let c = 0; c < CELLS; c++) if (c % COLS >= col && !tokens[c]) cells[c].classList.add('tense'); snd.tense(col); await ctx.sleep(300); }
-      else snd.scan(col);
+      const tense = seen === 2;                     // one nut short of HODL with columns still to open
+      if (tense) { for (let c = 0; c < CELLS; c++) if (c % COLS >= col && !tokens[c]) cells[c].classList.add('tense'); sfx('tense', { k: col }); act('flinch'); await ctx.sleep(560); }
+      else sfx('scan', { col });
       for (let r = 0; r < ROWS; r++) {
         const c = r * COLS + col, t = e.coins.find(q => q.c === c);
         if (!t) { rollOff(c); continue; }
-        const w = strike(t, st); seen++; setHero(st.total, true);
+        const w = strike(t, st); seen++; setHero(st.total, true); if (w >= 2) peek('grab', 1100, c);
+        if (seen >= 3 && baseFace !== 'stuffed') setBase('stuffed', 'hug');
         await impact(w, ctx); await ctx.sleep(80);
       }
-      if (!tense) snd.miss();
-      await ctx.sleep(tense ? 130 : 85);
+      if (!tense) sfx('miss');
+      await ctx.sleep(tense ? 220 : 170);
     }
     st.total = e.total; setHero(st.total, true);
     await ctx.sleep(240);
   }
   async function playClosed(ctx, st) {
-    setPhase('closed'); setStatus('MARKET CLOSED', 'mute'); els.label.textContent = 'MARKET CLOSED'; els.hero.dataset.state = 'closed'; setMusic(0);
-    snd.closed();
+    setPhase('closed'); setMusic(0); setBase('sad', 'slump');
+    sfx('closed');
     tokens.forEach(t => { if (t) { t.el.classList.add('fade'); cells[t.c].classList.remove('full'); } });
-    chart.dimTo = 1; chart.priceTo = 0;
     st.total = 0; setHero(0, true);
-    await showCard(ctx, 'c-closed', '<b>MARKET CLOSED</b><p>Fewer than 3 tokens. No HODL this round.</p>', 820);
-    if (st.g === gen) { clearBoard(); setCount(0); }
+    await showCard(ctx, 'c-closed', img('t-closed', 'hx-title'), 900);
+    if (st.g === gen) { const had = tokens.map(Boolean); clearBoard(); setCount(0); had.forEach((h, c) => { if (h) setDud(c, true); }); }
   }
   async function playHodl(e, ctx, st) {
-    setPhase('hodl'); setStatus('HODL', 'green'); els.label.textContent = 'PORTFOLIO'; els.hero.dataset.state = 'live'; setMusic(2);
+    setPhase('hodl'); setMusic(2); setBase('stuffed', 'hug');
     st.locked = true; st.left = e.respins;
     let k = 0;
-    for (const t of tokens) if (t) { const tok = t, idx = k; ctx.sleep(idx * 55).then(() => { if (st.g === gen) { tok.el.classList.add('locked'); kick(tok.el, 'pulse'); snd.lock(idx); } }); k++; }
-    snd.hodl(); bump();
-    ctx.setWin(ctx.units(Math.min(st.total, CAP)), true);
-    for (let i = 0; i < 3; i++) ctx.sleep(560 + i * 120).then(() => { if (st.g === gen) setLeds(i + 1); });
-    // the stamp lands on the fourth slab of the signature
-    ctx.sleep(520).then(() => { if (st.g !== gen) return; hold(90); shake(clamp(D * 0.08, 2, 7), 380); flashAll(C.green, 0.16, 320); sparks(fx.w / 2, fx.h * 0.62, [C.green, '#ffffff', C.amber], 46, D * 7, { life: 700, grav: 500, jx: fx.w * 0.4 }); kick(root, 'slam'); });
-    await showCard(ctx, 'c-hodl', '<div class="hx-stamp"><div class="hx-word"><span>H</span><span>O</span><span>D</span><span>L</span></div><p>POSITION LOCKED &middot; <b>3 RESPINS</b></p></div>', 1350);
-    setLeds(3);
+    for (const t of tokens) if (t) { const tok = t, idx = k; ctx.sleep(idx * 55).then(() => { if (st.g === gen) { tok.el.classList.add('locked'); kick(tok.el, 'pulse'); sfx('lock', { i: idx }); } }); k++; }
+    sfx('hodl'); bump();
+    showWin(ctx, st);
+    for (let i = 0; i < 3; i++) ctx.sleep(560 + i * 120).then(() => { if (st.g === gen) { setLeds(i + 1); kick(leds[i], 'pulse'); } });
+    // the title lands on the fourth slab of the signature
+    ctx.sleep(520).then(() => {
+      if (st.g !== gen) return;
+      hold(90); shake(clamp(D * 0.08, 2, 7), 380); act('cheer');
+      burst(view.w / 2, view.h * 0.5, ['puff', 'flake', 'leaf'], 26, { power: D * 4, life: 900, size: 0.4 });
+    });
+    await showCard(ctx, 'c-hodl', img('t-hodl', 'hx-title'), 1000);
+    st.max = 3; setLeds(3);
     await ctx.sleep(100);
   }
   async function candleFx(f, ctx, st) {
     const col = f.c % COLS, tok = tokens[f.c];
-    snd.candle();
-    const beam = api.h('div', { class: 'hx-beam', style: `left:calc(${col} * (var(--cw) + var(--gap)))` }, api.h('i'));
+    sfx('candle');
+    const beam = api.h('img', { class: 'hx-beam', src: IMG('beam'), alt: '', style: `left:calc(${col} * var(--cw))` });
     els.board.append(beam);
     if (tok) kick(tok.el, 'pulse');
     const before = st.total, base = centre(15 + col);
-    sparks(base.x, base.y + D * 0.5, [C.green, '#d6ffea'], 18, D * 6, { up: true, spread: 0.5, life: 520, grav: 300 });
+    burst(base.x, base.y + D * 0.4, ['glint', 'leaf'], 10, { up: true, spread: 0.5, power: D * 3.5, fall: D * 0.3, life: 700 });
     for (let r = ROWS - 1; r >= 0; r--) {
       await ctx.sleep(80);
       const hit = f.cells.find(h => h.c === r * COLS + col);
       if (!hit || !tokens[hit.c]) continue;
       st.total += hit.v - model[hit.c]; model[hit.c] = hit.v;
-      flipTo(tokens[hit.c], hit.v, '×2', ctx, ROWS - 1 - r);
-      const p = centre(hit.c); sparks(p.x, p.y, ['#7dffc0', '#ffffff'], 10, D * 3.5, { grav: 600 }); glow(p.x, p.y, C.green, D * 1.5, 320, 0.45);
+      flipTo(tokens[hit.c], hit.v, 'x2', ctx, ROWS - 1 - r);
+      const p = centre(hit.c); burst(p.x, p.y, ['glint'], 4, { power: D * 1.4 });
       setHero(st.total, true);
     }
-    if (st.total > before) { chartPush('candle', before, st.total); addFill('candle', 'CANDLE ×2', '+' + fmtVal(st.total - before) + '×'); bump(); await holdSleep(ctx, 60); }
-    else addFill('candle', 'CANDLE ×2', 'NO HIT');
+    if (st.total > before) { bump(); act('hop'); await holdSleep(ctx, 60); }
     await ctx.sleep(330);
     beam.remove();
   }
   async function whaleFx(f, ctx, st) {
     const tok = tokens[f.c]; if (!tok) return;
     const to = centre(f.c), others = tokens.filter(t => t && t.c !== f.c && model[t.c] > 0);
-    snd.whale();
+    sfx('whale'); act('flinch');
     tok.el.classList.add('pull'); els.board.classList.add('deep');
-    ring(to.x, to.y, C.blue, D * 2.4, 900, 3); glow(to.x, to.y, C.blue, D * 3, 1100, 0.4);
-    fxAdd(1050 + others.length * 30, (g, p) => {      // the water turning around the Whale
-      g.strokeStyle = '#6cc4ff'; g.lineCap = 'round';
-      for (let k = 0; k < 4; k++) {
-        const r = D * (1.5 - 0.95 * p) * (0.62 + k * 0.16), a0 = p * 9 + k * 1.57;
-        g.globalAlpha = Math.sin(p * Math.PI) * (0.55 - k * 0.08); g.lineWidth = Math.max(1, D * 0.04 * (1 - k * 0.15));
-        g.beginPath(); g.arc(to.x, to.y, r, a0, a0 + 1.5 + p); g.stroke();
-      }
-    });
+    for (let k = 0; k < 3; k++) ctx.sleep(k * 260).then(() => { if (st.g === gen) flare(to.x, to.y, 'swirl', 1.6, 700); });
     others.forEach((t, i) => {
       const from = centre(t.c), dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy) || 1, delay = i * 38;
       t.el.style.setProperty('--tx', (dx / len * D * 0.13).toFixed(1) + 'px'); t.el.style.setProperty('--ty', (dy / len * D * 0.13).toFixed(1) + 'px');
       t.el.classList.add('tug');
-      stream(from, to, delay, t.k === 'diamond' ? '#bff3ff' : '#6cc4ff');
-      if (!api.reduced && !QUICK && root.animate) {  // the value itself flies into the Whale
-        const fly = api.h('span', { class: 'hx-fly', text: fmtVal(model[t.c]) + '×', style: `left:${from.x}px;top:${from.y}px` });
+      if (!api.reduced && !QUICK && root.animate) {  // a copy of the nut itself flies into the king's paws
+        const fly = api.h('img', { class: 'hx-fly', src: t.pic.src, alt: '', style: `left:${from.x}px;top:${from.y}px;width:${(D * 0.6).toFixed(0)}px` });
         root.append(fly);
         const a = fly.animate([{ transform: 'translate(-50%,-50%) scale(1)', opacity: 0 }, { opacity: 1, offset: 0.15 }, { transform: `translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px)) scale(.45)`, opacity: 0.9, offset: 0.92 }, { transform: `translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px)) scale(.2)`, opacity: 0 }],
           { duration: Math.max(30, 560 * SPD), delay: delay * SPD, easing: 'cubic-bezier(.5,0,.9,.5)', fill: 'both' });
@@ -815,93 +623,136 @@
     });
     await ctx.sleep(430 + others.length * 30);
     countTo(tok, 0, f.v, 520);
-    const before = st.total; st.total += f.v; model[f.c] = f.v; tok.v = f.v;
+    st.total += f.v; model[f.c] = f.v; tok.v = f.v;
     setHero(st.total, true);
     await ctx.sleep(540);
     others.forEach(t => t.el.classList.remove('tug'));
-    tok.el.classList.remove('pull'); els.board.classList.remove('deep'); kick(tok.el, 'pulse'); kick(tok.el, 'shine');
-    snd.whaleHit(); shake(clamp(D * 0.07, 2, 7), 360); bump(); flashAll(C.blue, 0.14, 300);
-    sparks(to.x, to.y, ['#7fd0ff', '#ffffff', C.blue], 34, D * 6, { life: 700, grav: 500 }); ring(to.x, to.y, '#bfe9ff', D * 1.9, 560, 4); ring(to.x, to.y, C.blue, D * 3, 800, 2);
-    chartPush('whale', before, st.total); addFill('whale', 'WHALE', '+' + fmtVal(f.v) + '×');
-    pop(f.c, '+' + fmtVal(f.v) + '×', 'w');
+    tok.el.classList.remove('pull'); els.board.classList.remove('deep'); kick(tok.el, 'pulse');
+    sfx('whaleHit'); shake(clamp(D * 0.07, 2, 7), 360); bump(); act('cheer');
+    burst(to.x, to.y, ['star', 'acorn', 'hazel', 'leaf'], 18, { power: D * 3, life: 800, size: 0.34 }); flare(to.x, to.y, 'star', 2, 620);
+    pop(f.c, '+' + fmtVal(f.v) + 'x', 'w');
     await holdSleep(ctx, 110, 320);
   }
   async function playRespin(e, ctx, st) {
     const pace = st.pace, was = st.left, last = was === 1;
-    // down to the final respin: the terminal raises an alert until something lands (or the feature ends).
+    // down to the final respin: the squirrel panics until something lands (or the feature ends).
     // It depends only on the counter, never on what the respin will bring.
     root.classList.toggle('last', last);
-    if (last) { setStatus('LAST RESPIN', 'red'); snd.heart(); setMusic(3); }
-    else { setStatus('HODL', 'green'); setMusic(2); }
-    setLeds(was, was - 1); snd.tick(was);
+    if (last) { sfx('heart'); setMusic(3); setBase('panic', 'flinch'); peek('duck', (last ? 1000 : 560) * pace); }
+    else { setMusic(2); if (baseFace !== 'stuffed') setBase('stuffed', 'hug'); }
+    setLeds(was, was - 1); sfx('tick', { left: was });
     rollOn();
-    await ctx.sleep((last ? 620 : 300) * pace);
-    // 1. diamonds grow
+    await ctx.sleep((last ? 1000 : 560) * pace);
+    // 1. sprouts grow
     const grows = (e.fx || []).filter(f => f.k === 'grow');
     if (grows.length) {
-      const before = st.total;
       for (const f of grows) {
         const tok = tokens[f.c]; if (!tok) continue;
         const add = f.v - model[f.c], from = model[f.c]; st.total += add; model[f.c] = f.v; tok.grows++; tok.v = f.v;
-        countTo(tok, from, f.v, 180); kick(tok.el, 'pulse'); pop(f.c, '+' + fmtVal(add) + '×', 'd');
-        const p = centre(f.c); stars(p.x, p.y, '#e8fbff', 5, D * 0.95); glow(p.x, p.y, C.cyan, D * 1.2, 300, 0.35);
-        snd.diamond(tok.grows);
+        setPic(tok); countTo(tok, from, f.v, 180); kick(tok.el, 'pulse'); pop(f.c, '+' + fmtVal(add) + 'x', 'd');
+        const p = centre(f.c); burst(p.x, p.y, ['leaf', 'glint'], 4, { up: true, power: D * 1.4 });
+        sfx('diamond', { step: tok.grows });
         await ctx.sleep(60 * pace);
       }
-      chartPush('grow', before, st.total); setHero(st.total, true);
-      // one running row for diamond growth instead of a new row every respin
-      const top = els.fills.firstElementChild;
-      if (top && top.classList.contains('f-grow')) { st.grown += st.total - before; top.lastElementChild.textContent = '+' + fmtVal(st.grown) + '×'; kick(top, 'again'); }
-      else { st.grown = st.total - before; addFill('grow', 'DIAMOND UP', '+' + fmtVal(st.grown) + '×'); }
+      setHero(st.total, true);
       await ctx.sleep(110 * pace);
     }
     // 2. new tokens
     const landed = e.landed || [];
-    for (let c = 0; c < CELLS; c++) if (!tokens[c] && !landed.some(t => t.c === c)) rollOff(c);
-    if (!landed.length) snd.miss();
-    for (const t of landed) { const w = strike(t, st); setHero(st.total, true); await impact(w, ctx); await ctx.sleep(150 * pace); }
-    if (landed.length) { root.classList.remove('last'); setStatus('HODL', 'green'); setMusic(2); setLeds(3); snd.refill(); kick(els.hud, 'refill'); await ctx.sleep(150 * pace); }
-    else chartPush('flat', st.total, st.total);
-    // 3. candles, 4. whales (in the order the book lists them)
+    if (!landed.length) sfx('miss');
+    for (let col = 0; col < COLS; col++) {
+      for (let r = 0; r < ROWS; r++) {
+        const c = r * COLS + col; if (tokens[c]) continue;
+        const t = landed.find(q => q.c === c);
+        if (!t) { rollOff(c); continue; }
+        const w = strike(t, st); setHero(st.total, true); peek(w >= 2 ? 'grab' : 'cheer', 1100, c); await impact(w, ctx); await ctx.sleep(120 * pace);
+      }
+      await ctx.sleep(60 * pace);
+    }
+    if (landed.length) {
+      root.classList.remove('last'); setMusic(2); setLeds(st.max || 3); sfx('refill'); kick(els.hud, 'refill'); if (baseFace !== 'stuffed') setBase('stuffed', 'hop'); else act('hop');
+      const h = els.hud.getBoundingClientRect(), b = root.getBoundingClientRect(); burst(h.left - b.left + h.width / 2, h.top - b.top + h.height / 2, ['flake', 'puff'], 8, { power: D * 1.6, life: 700 });
+      await ctx.sleep(150 * pace);
+    }
+    // 3. mushrooms, 4. kings (in the order the book lists them)
     for (const f of e.fx || []) { if (f.k === 'candle') await candleFx(f, ctx, st); else if (f.k === 'whale') await whaleFx(f, ctx, st); }
     sync();
     st.total = e.total; st.left = e.left; st.respins = e.n;
-    setHero(st.total, true); ctx.setWin(ctx.units(Math.min(st.total, CAP)), true);
+    setHero(st.total, true); showWin(ctx, st);
     setLeds(e.left);
     if (e.left === 0) root.classList.remove('last');
-    if (!landed.length) { if (e.left === 0) snd.lastOut(); await ctx.sleep(190 * pace); }
+    if (!landed.length) { if (e.left === 0) sfx('lastOut'); await ctx.sleep(190 * pace); }
     await ctx.sleep(130 * pace);
   }
   async function playMoon(e, ctx, st) {
-    setPhase('moon'); setStatus('TO THE MOON', 'violet'); setMusic(4);
-    snd.moon(); streaks(2500);
+    setPhase('moon'); setMusic(4); setBase('big', 'cheer');
+    sfx('moon'); rain(['leaf', 'star', 'acorn', 'glint'], 40, 2400);
     els.board.classList.add('moon');
-    // the full meter fires
-    for (let i = 0; i < CELLS; i++) { const p = centre(i); ctx.sleep(i * 18).then(() => { if (st.g === gen) { ring(p.x, p.y, C.violet, D * 0.9, 360, 2); kick(tokens[i] ? tokens[i].el : cells[i], 'pulse'); } }); }
+    for (let i = 0; i < CELLS; i++) ctx.sleep(i * 18).then(() => { if (st.g === gen) kick(tokens[i] ? tokens[i].el : cells[i], 'pulse'); });
     await ctx.sleep(420);
-    ctx.sleep(120).then(() => { if (st.g !== gen) return; hold(110); shake(clamp(D * 0.09, 2, 8), 460); flashAll(C.violet, 0.22, 380); sparks(fx.w / 2, fx.h * 0.6, [C.violet, '#ffffff', C.amber], 60, D * 8, { life: 900, grav: 400, jx: fx.w * 0.5 }); });
-    const card = showCard(ctx, 'c-moon', `<div class="hx-moonart">${art('moon', 'hx-bigmoon')}</div><small>20 / 20 SLOTS FULL</small><b>TO THE MOON</b><em>×${e.x}</em>`, 2050);
+    ctx.sleep(120).then(() => { if (st.g !== gen) return; hold(110); shake(clamp(D * 0.09, 2, 8), 460); burst(view.w / 2, view.h * 0.45, ['star', 'acorn', 'leaf'], 30, { power: D * 5, life: 1100, size: 0.4 }); });
+    const card = showCard(ctx, 'c-moon', img('moon', 'hx-bigmoon') + img('t-moon', 'hx-title') + `<span class="dg hx-mx" data-x="${e.x}" style="--mk:${String(e.x).length}"></span>`, 2050);
+    const mx = els.card.querySelector('.hx-mx'); if (mx) digits(mx, 'x' + e.x);
     await ctx.sleep(640);
     for (let col = 0; col < COLS; col++) {
-      for (let r = ROWS - 1; r >= 0; r--) { const c = r * COLS + col, tok = tokens[c]; if (!tok) continue; model[c] *= e.x; flipTo(tok, model[c], '×' + e.x, ctx, col); }
+      for (let r = ROWS - 1; r >= 0; r--) { const c = r * COLS + col, tok = tokens[c]; if (!tok) continue; model[c] *= e.x; flipTo(tok, model[c], 'x' + e.x, ctx, col); }
       await ctx.sleep(130);
     }
-    const before = st.total; st.total = e.total;
-    chartPush('moon', before, st.total); addFill('moon', 'MOON ×' + e.x, '+' + fmtVal(st.total - before) + '×');
+    st.total = e.total;
     setHero(st.total, true); bump(); shake(clamp(D * 0.07, 2, 6), 420);
-    ctx.setWin(ctx.units(Math.min(st.total, CAP)), true);
+    showWin(ctx, st);
     await card;
     sync();
     await ctx.sleep(200);
   }
 
-  /* ---------- Closing the position: the ticket, then (for real wins of 10x and more) the climb ---------- */
-  const LAD = v => Math.log10(1 + v / 100) / Math.log10(10001);   // where a multiplier sits on the ladder (0..1)
+  /* ---------- FIRST FROST: a wheel of rules once HODL starts (front/wheel.js draws it) ---------- */
+  async function playFrost(e, ctx, st) {
+    setPhase('frost');
+    if (window.HODLWheel) await HODLWheel.frost(e, ctx, { strong: ctx.mode === 'frost' && !st.inner, sound: { rise: () => sfx('wheelSpin', { kind: 'frost' }), tick: k => sfx('wheelTick', { kind: 'frost', k }), stop: () => sfx('wheelStop', { kind: 'frost' }), land: big => sfx('wheelLand', { big }) } });
+    if (st.g !== gen) return;
+    setPhase('hodl'); setRule(e.rule);
+    // a snowflake rule: 4 or 5 respins, and the HUD grows to match
+    st.max = e.respins; setLedMax(e.respins);
+    let k = 0;
+    for (const f of e.fx) if (f.k === 'sun') { for (const h of f.cells) { st.total += h.v - model[h.c]; model[h.c] = h.v; if (tokens[h.c]) flipTo(tokens[h.c], h.v, 'x2', ctx, k++); } bump(); await ctx.sleep(420); }
+    for (const t of e.landed) { const w = strike(t, st); setHero(st.total, true); await impact(w, ctx); await ctx.sleep(120); }
+    for (const f of e.fx) { if (f.k === 'candle') await candleFx(f, ctx, st); else if (f.k === 'whale') await whaleFx(f, ctx, st); }
+    sync(); st.total = e.total; st.left = e.respins; setHero(st.total, true); showWin(ctx, st);
+    for (let i = 0; i < e.respins; i++) ctx.sleep(i * 90).then(() => { if (st.g === gen) { setLeds(i + 1); kick(leds[i], 'pulse'); } });
+    await ctx.sleep(e.respins * 90 + 200);
+  }
+  /* ---------- WOODPECKER: a wheel of prizes on a big board, or the whole round in the WOODPECKER buy ---------- */
+  async function playWood(e, ctx, st) {
+    st.hodl = true;                                   // the WOODPECKER buy has no board, but its end is still played
+    setPhase('woodpecker'); setMusic(2);
+    if (window.HODLWheel) await HODLWheel.woodpecker(e, ctx, { sound: { rise: () => sfx('wheelSpin', { kind: 'woodpecker' }), tick: k => sfx('wheelTick', { kind: 'woodpecker', k }), peck: k => sfx('wheelPeck', { k }), stop: () => sfx('wheelStop', { kind: 'woodpecker' }), land: big => sfx('wheelLand', { big }) } });
+    if (st.g !== gen) return;
+    const before = e.total - e.win;                  // the board this was won on
+    if (Array.isArray(e.round)) {
+      // 'hodl' or 'rush': a whole round inside this one, on a fresh board. The board it was won on comes back after.
+      const keep = tokens.filter(Boolean).map(t => ({ c: t.c, k: t.k, v: model[t.c], grows: t.grows }));
+      clearBoard(); setCount(0); setLeds(0); setLedMax(3); setRule(null);
+      heroOff = before;
+      const st2 = { g: st.g, total: 0, locked: false, left: 0, respins: 0, hodl: true, pace: st.pace, inner: true, max: 3 };
+      await playEvents(e.round, ctx, st2);
+      if (st.g !== gen) return;
+      heroOff = 0;
+      clearBoard();
+      for (const k of keep) { const tok = mint(k.c, k.k, k.v); tok.grows = k.grows; if (k.k === 'diamond') setPic(tok); model[k.c] = k.v; tok.el.classList.add('locked'); }
+      setCount(keep.length); setLeds(0); setLedMax(3); setPhase('hodl');
+    } else {
+      bump(); act('cheer');
+    }
+    st.total = e.total; setHero(st.total, true); showWin(ctx, st);
+    await ctx.sleep(300);
+  }
+
+  /* ---------- The end of the round: the squirrel reacts; real wins of 10x and more climb through the painted titles ---------- */
   async function climb(e, ctx, st) {
-    const g = st.g, units = ctx.units(e.payout), w = els.win, names = ['BIG WIN', 'MEGA WIN', 'ALL-TIME HIGH'], marks = [1000, 5000, 25000];
-    setMusic(4); root.classList.add('winning');
-    w.className = 'hx-win'; w.dataset.tier = '-1'; w.hidden = false;
-    els.winS.textContent = 'POSITION CLOSED · PORTFOLIO UP'; els.winT.innerHTML = '&nbsp;'; els.winX.textContent = '0.00×'; els.winA.textContent = ctx.winMoney(0); els.winP.style.width = '0%';
+    const g = st.g, w = els.win, titles = ['t-big', 't-mega', 't-ath'], marks = [1000, 5000, 25000];
+    setMusic(4); HS.hold(0.05); root.classList.add('winning'); setBase('big', 'cheer');
+    w.className = 'hx-win'; w.dataset.tier = '-1'; w.hidden = false; els.winT.removeAttribute('src'); digits(els.winX, '0.00x');
     await ctx.sleep(260);
     let cur = 0, tier = -1;
     const run = async (to, ms) => {                   // count from cur to `to`, ticking
@@ -909,173 +760,176 @@
       const step = () => {
         if (g !== gen) return;
         const p = clamp((now() - t0) / dur, 0, 1), v = Math.round((from + (to - from) * (1 - Math.pow(1 - p, 2))) / 10) * 10;
-        els.winX.textContent = fmtHero(p >= 1 ? to : v); els.winA.textContent = ctx.winMoney(p >= 1 && to === e.payout ? units : Math.round(units * v / e.payout));
-        els.winP.style.width = (LAD(p >= 1 ? to : v) * 100).toFixed(1) + '%';
-        if (p < 1) { if (now() - lastTick > 62) { lastTick = now(); snd.winTick(LAD(v)); } requestAnimationFrame(step); }
+        digits(els.winX, fmtHero(p >= 1 ? to : v));
+        if (p < 1) { if (now() - lastTick > 62) { lastTick = now(); sfx('winTick', { p: Math.log10(1 + v / 100) / 4 }); } requestAnimationFrame(step); }
       };
-      if (api.reduced || QUICK) { els.winX.textContent = fmtHero(to); els.winA.textContent = ctx.winMoney(Math.round(units * to / e.payout)); els.winP.style.width = (LAD(to) * 100).toFixed(1) + '%'; } else step();
+      if (api.reduced || QUICK) digits(els.winX, fmtHero(to)); else step();
       cur = to; await ctx.sleep(ms);
     };
-    const stampTier = async (k, label) => {
+    const stampTier = async k => {
       if (g !== gen) return;
-      tier = k; w.dataset.tier = String(k); els.winT.textContent = label; kick(els.winT, 'slam'); kick(els.winX, 'bump');
-      snd.winHit(k);
-      const cols = k >= 2 ? [C.violet, '#ffffff', C.amber, C.cyan] : [C.amber, '#ffffff', C.green];
-      flashAll(k >= 2 ? C.violet : C.amber, 0.18 + k * 0.05, 340); shake(clamp(D * (0.06 + k * 0.03), 2, 10), 380 + k * 80);
-      sparks(fx.w / 2, fx.h * 0.98, cols, 50 + k * 26, fx.h * (1.5 + k * 0.25), { up: true, spread: 1.5 + k * 0.2, life: 1100 + k * 200, grav: fx.h * 1.7, jx: fx.w * 0.7, size: 2.2 });
-      streaks(1300 + k * 300, cols);
+      tier = k; w.dataset.tier = String(k); els.winT.src = IMG(titles[Math.min(k, 2)]); kick(els.winT, 'slam'); kick(els.winX, 'bump');
+      sfx('winHit', { k: Math.min(k, 3) });
+      shake(clamp(D * (0.06 + k * 0.03), 2, 10), 380 + k * 80);
+      rain(k >= 2 ? ['acorn', 'star', 'leaf', 'glint'] : ['acorn', 'leaf', 'hazel'], 22 + k * 10, 1500 + k * 200);
+      burst(view.w / 2, view.h * 0.55, ['star', 'glint'], 10 + k * 4, { power: D * 4, life: 900, size: 0.4 });
       await holdSleep(ctx, 90 + k * 35, 380 + k * 120);
     };
-    for (let k = 0; k < 3; k++) if (e.payout >= marks[k]) { await run(marks[k], [750, 950, 1100][k]); await stampTier(k, names[k]); }
+    for (let k = 0; k < 3; k++) if (e.payout >= marks[k]) { await run(marks[k], [750, 950, 1100][k]); await stampTier(k); }
     if (e.payout > cur) await run(e.payout, 800 + tier * 150);
-    if (e.capped) await stampTier(3, 'MAX WIN');
-    else { kick(els.winX, 'bump'); snd.stamp(true); sparks(fx.w / 2, fx.h * 0.55, [C.amber, '#fff'], 30, D * 6, { life: 700, jx: fx.w * 0.3 }); }
+    if (e.capped) await stampTier(3);
+    else { kick(els.winX, 'bump'); sfx('stamp', { ok: true }); burst(view.w / 2, view.h * 0.55, ['acorn', 'glint'], 12, { power: D * 3, life: 800 }); }
     w.classList.add('done');
     await ctx.sleep(1250 + Math.max(0, tier) * 200);
     if (g !== gen) return;
     w.classList.add('out'); await ctx.sleep(260);
+    HS.hold(1);
     if (g === gen) { w.hidden = true; root.classList.remove('winning'); }
   }
   async function playFinal(e, ctx, st) {
     if (!st.hodl) return;
-    // A result below what the round was played for is shown plainly: no stamp of success, no climb.
+    if (st.inner) { setPhase('settled'); root.classList.remove('last'); setLeds(0); await ctx.sleep(500); return; }
+    // A result below what the round was played for is shown plainly: no celebration, no climb.
     const x = e.payout / 100, won = x >= (ctx.cost || 1), big = won && (x >= 10 || e.capped), g = st.g;
-    setPhase('settled'); setStatus(e.capped ? 'MAX WIN' : 'POSITION CLOSED', e.capped ? 'violet' : won ? 'green' : 'mute');
-    els.label.textContent = e.capped ? 'MAX WIN' : 'PORTFOLIO · FINAL'; els.hero.dataset.state = won ? 'final' : 'flat';
-    root.classList.remove('last'); setLeds(0); setHero(e.payout, true); setMusic(won ? 1 : 0);
+    setPhase('settled'); root.classList.remove('last'); setLeds(0); setHero(e.payout, true); setMusic(won ? 1 : 0);
+    setBase(won ? (big ? 'big' : 'joy') : 'sad', won ? 'cheer' : 'slump');
     ctx.setWin(ctx.units(e.payout), true);
     await ctx.sleep(200);
     let k = 0;
-    for (const t of tokens) if (t) { const tok = t; ctx.sleep(k * 24).then(() => { if (g === gen) kick(tok.el, 'pulse'); }); k++; }
-    await ctx.sleep(k * 24 + 100);
-    // the ticket
-    const rows = [['TOKENS', String(filled()).padStart(2, '0') + ' / 20'], ['RESPINS', String(st.respins)], ['PORTFOLIO', fmtHero(e.payout)]];
-    const card = els.card;
-    card.className = 'hx-card c-ticket' + (won ? '' : ' flat');
-    card.innerHTML = `<div class="hx-ticket"><header><span>POSITION CLOSED</span><i></i></header>${rows.map(r => `<div class="hx-trow"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}<div class="hx-tsum"><span>WIN</span><b>${ctx.winMoney(ctx.units(e.payout))}</b></div><em class="hx-seal">${won ? 'FILLED' : 'CLOSED'}</em></div>`;
-    card.hidden = false;
-    const trs = [...card.querySelectorAll('.hx-trow,.hx-tsum')];
-    for (let i = 0; i < trs.length; i++) { await ctx.sleep(105); if (g !== gen) return; trs[i].classList.add('on'); snd.row(i); }
-    await ctx.sleep(170); if (g !== gen) return;
-    card.querySelector('.hx-seal').classList.add('on'); snd.stamp(won); hold(won ? 70 : 0);
-    if (won) { shake(clamp(D * 0.04, 1.5, 4), 240); sparks(fx.w / 2, fx.h * 0.6, [C.green, '#fff', C.amber], 22, D * 5, { life: 600, jx: fx.w * 0.25 }); }
-    await ctx.sleep(big ? 620 : won ? 1250 : 1000);
+    if (won) {
+      for (const t of tokens) if (t) { const tok = t, d = (tok.c % COLS) * 75 + ((tok.c / COLS) | 0) * 18; ctx.sleep(d).then(() => { if (g === gen) kick(tok.el, 'jump'); }); }
+      await ctx.sleep(COLS * 75 + 160);
+    } else {
+      for (const t of tokens) if (t) { const tok = t; ctx.sleep(k * 24).then(() => { if (g === gen) kick(tok.el, 'pulse'); }); k++; }
+      await ctx.sleep(k * 24 + 100);
+    }
+    if (won) { bump(); const h = heroAt(); burst(h.x, h.y, ['acorn', 'glint', 'leaf'], 12, { up: true, power: D * 3, life: 900 }); sfx('stamp', { ok: true }); }
+    else sfx('stamp', { ok: false });
+    await ctx.sleep(big ? 500 : won ? 1000 : 900);
     if (g !== gen) return;
-    card.classList.add('out'); await ctx.sleep(180);
-    if (g === gen) card.hidden = true;
     if (big) await climb(e, ctx, st);
     setMusic(0);
   }
 
-  /* ---------- Rules text, the panel legend, the intro ---------- */
-  const tierRow = (id, name, range) => `<tr><td>${art(id)}${name}</td><td>${range}</td></tr>`;
+  async function playEvents(events, ctx, st) {
+    for (const e of events) {
+      if (!e || st.g !== gen) continue;
+      if (e.type === 'open') await playOpen(e, ctx, st);
+      else if (e.type === 'closed') await playClosed(ctx, st);
+      else if (e.type === 'hodl') { st.hodl = true; await playHodl(e, ctx, st); }
+      else if (e.type === 'frost') await playFrost(e, ctx, st);
+      else if (e.type === 'respin') await playRespin(e, ctx, st);
+      else if (e.type === 'moon') await playMoon(e, ctx, st);
+      else if (e.type === 'woodpecker') await playWood(e, ctx, st);
+      else if (e.type === 'final') await playFinal(e, ctx, st);
+    }
+  }
+
+  /* ---------- Rules text ---------- */
+  const R = n => `<img src="${IMG(n)}" alt="">`;
+  const tierRow = (id, name, range) => `<tr><td>${R(id)}${name}</td><td>${range}</td></tr>`;
   const RULES = `
     <h3>How to play</h3>
-    <p>HODL is a hold-and-win game on a board of 20 slots (5 columns by 4 rows). Choose a play amount and press PLAY. Every value in the game is a multiple of the play amount: 2× means two times the play amount.</p>
+    <p>HODL is a hold-and-win game on a board of 20 hollows in a tree (5 columns by 4 rows). Choose a play amount and press PLAY. Every value in the game is a multiple of the play amount: 2x means two times the play amount.</p>
     <h3>The open</h3>
-    <p>Each of the 20 slots either stays empty or mints a token (a Coin or a Diamond). With fewer than 3 tokens the market closes and the round wins nothing. With 3 or more tokens, HODL starts.</p>
+    <p>Each of the 20 hollows either stays empty or gets a nut (a Nut or a Sprouting Acorn). An empty hollow shows a pinecone, an empty shell, a leaf or a stone: these are worth nothing. With fewer than 3 nuts winter comes and the round wins nothing. With 3 or more nuts, HODL starts.</p>
     <h3>HODL</h3>
-    <p>Every token on the board locks in place and the round has 3 respins. On each respin every empty slot can mint a new token. If at least one token lands, the respins go back to 3. If nothing lands, one respin is used up. HODL ends when no respins are left, when all 20 slots are full, or when the portfolio reaches 10,000×. The round wins the PORTFOLIO: the sum of the values of every token on the board.</p>
-    <h3>Coins</h3>
-    <p>A Coin has one value. Its material always shows its current value, so a Coin that is doubled can change material.</p>
-    <table class="hx-wt"><thead><tr><th>Coin</th><th>Values it can land with</th></tr></thead><tbody>
-      ${tierRow('copper', 'Copper', '0.2×, 0.3×, 0.4×, 0.5×, 0.6×, 0.8× (any value under 1×)')}
-      ${tierRow('silver', 'Silver', '1×, 1.5×, 2×, 3×, 4× (from 1× to under 5×)')}
-      ${tierRow('gold', 'Gold', '5×, 8×, 10×, 15× (from 5× to under 25×)')}
-      ${tierRow('holo', 'Holo', '25×, 50×, 100× (25× and above)')}
+    <p>Every nut on the board stays in place and the round has 3 respins, shown by the 3 snowflakes. On each respin every empty hollow can get a new nut. If at least one nut lands, the respins go back to 3. If nothing lands, one respin is used up. HODL ends when no respins are left, when all 20 hollows are full, or when the total reaches 10,000x. The round wins the TOTAL: the sum of the values of every nut on the board. The total is shown above the squirrel.</p>
+    <h3>Nuts</h3>
+    <p>A Nut has one value. Its kind always shows its current value, so a Nut that is doubled can change kind.</p>
+    <table class="hx-wt"><thead><tr><th>Nut</th><th>Values it can land with</th></tr></thead><tbody>
+      ${tierRow('nut-copper', 'Hazelnut', '0.2x')}
+      ${tierRow('nut-silver', 'Walnut', '0.3x')}
+      ${tierRow('nut-gold', 'Golden Acorn', '0.4x, 0.5x, 0.6x, 0.8x')}
+      ${tierRow('nut-holo', 'Crystal Acorn', '1x and above, up to 100x')}
     </tbody></table>
-    <h3>Special tokens</h3>
-    <table class="hx-wt"><thead><tr><th>Token</th><th>What it does</th></tr></thead><tbody>
-      <tr><td>${art('diamond')}Diamond</td><td>Lands with 0.2×, 0.5×, 1× or 2×. At the start of every later respin it grows by the value it landed with.</td></tr>
-      <tr><td>${art('candle')}Green Candle</td><td>Lands only during HODL, with 0.2×, 0.5× or 1× of its own. It doubles the value of every other token in its column.</td></tr>
-      <tr><td>${art('whale')}Whale</td><td>Lands only during HODL. It takes a value equal to the sum of every other token on the board and keeps it as its own value.</td></tr>
-      <tr><td>${art('moon')}To the moon</td><td>If all 20 slots are full, the portfolio is multiplied by 3 before it is won.</td></tr>
+    <h3>Special nuts</h3>
+    <table class="hx-wt"><thead><tr><th>Nut</th><th>What it does</th></tr></thead><tbody>
+      <tr><td>${R('sprout-1')}Sprouting Acorn</td><td>Lands with 0.2x, 0.5x, 1x or 2x. At the start of every later respin it grows by the value it landed with.</td></tr>
+      <tr><td>${R('mushroom')}Glowing Mushroom</td><td>Lands only during HODL, with 0.2x, 0.5x or 1x of its own. It doubles the value of every other nut in its column.</td></tr>
+      <tr><td>${R('king')}Squirrel King</td><td>Lands only during HODL. He takes a value equal to the sum of every other nut on the board and keeps it as his own value.</td></tr>
+      <tr><td>${R('moon')}Harvest Moon</td><td>If all 20 hollows are full, the total is multiplied by 3 before it is won (by 5 or 10 under a FIRST FROST rule).</td></tr>
     </tbody></table>
     <h3>Order of effects in one respin</h3>
     <ol>
-      <li>Every Diamond already on the board grows.</li>
-      <li>New tokens land in the empty slots.</li>
-      <li>Each Green Candle that just landed doubles the other tokens in its column, including tokens that landed on the same respin. If several Candles land together they act one after another, top row first, left to right.</li>
-      <li>Each Whale that just landed collects, in the same order. A Whale collects after the Candles have doubled, and a second Whale also collects the first one.</li>
+      <li>Every Sprouting Acorn already on the board grows.</li>
+      <li>New nuts land in the empty hollows.</li>
+      <li>Each Glowing Mushroom that just landed doubles the other nuts in its column, including nuts that landed on the same respin. If several Mushrooms land together they act one after another, top row first, left to right.</li>
+      <li>Each Squirrel King that just landed collects, in the same order. A King collects after the Mushrooms have doubled, and a second King also collects the first one.</li>
       <li>The respin counter is updated.</li>
     </ol>
-    <h3>BULL RUN</h3>
-    <p>BULL RUN is played for 50× the play amount. The open mints at least 6 tokens, so HODL always starts. The rules and the token values are the same; tokens and specials land more often than in a standard round.</p>
+    <h3>FIRST FROST</h3>
+    <p>In a standard round, when HODL starts with 4 or more nuts, the FIRST FROST wheel spins once before the first respin. In NUT RUSH it spins every time HODL starts. The wheel has 100 slices and lands on one rule, which holds until the end of this HODL:</p>
+    <table class="hx-wt"><thead><tr><th>Rule</th><th>Slices</th><th>What it does</th></tr></thead><tbody>
+      <tr><td>Mushroom</td><td>24</td><td>A Glowing Mushroom lands at once in an empty hollow.</td></tr>
+      <tr><td>Fast Sprouts</td><td>18</td><td>Every Sprouting Acorn grows by twice the value it landed with.</td></tr>
+      <tr><td>Big Moon</td><td>12</td><td>The Harvest Moon multiplies a full board by 5 instead of 3.</td></tr>
+      <tr><td>Winter Sun</td><td>12</td><td>Every nut on the board doubles at once.</td></tr>
+      <tr><td>Fat Squirrel</td><td>9</td><td>A Squirrel King lands at once and collects.</td></tr>
+      <tr><td>Nut Bag</td><td>9</td><td>3 Nuts land at once in empty hollows.</td></tr>
+      <tr><td>Huge Moon</td><td>5</td><td>The Harvest Moon multiplies a full board by 10 instead of 3.</td></tr>
+      <tr><td>Two Mushrooms</td><td>4</td><td>2 Glowing Mushrooms land at once.</td></tr>
+      <tr><td>+1 Snowflake</td><td>4</td><td>HODL has 4 respins instead of 3.</td></tr>
+      <tr><td>Big Nut Bag</td><td>2</td><td>5 Nuts land at once.</td></tr>
+      <tr><td>+2 Snowflakes</td><td>1</td><td>HODL has 5 respins instead of 3.</td></tr>
+    </tbody></table>
+    <p>Nuts that land at once are placed in empty hollows chosen at random, Mushrooms then double their columns, and a King then collects. When a nut lands on a respin, the respins go back to the full count (3, 4 or 5).</p>
+    <h3>WOODPECKER</h3>
+    <p>In a standard round, when HODL ends with 15 or more nuts on the board, the woodpecker spins his wheel once. In NUT RUSH and FIRST FROST he comes when the board is full. His wheel has 100 slices and lands on one prize, added to the total:</p>
+    <table class="hx-wt"><thead><tr><th>Prize</th><th>Slices</th></tr></thead><tbody>
+      <tr><td>2x</td><td>30</td></tr><tr><td>3x</td><td>20</td></tr><tr><td>5x</td><td>14</td></tr><tr><td>10x</td><td>10</td></tr>
+      <tr><td>A HODL that opens with 6 nuts</td><td>9</td></tr><tr><td>25x</td><td>6</td></tr><tr><td>A free NUT RUSH</td><td>4</td></tr>
+      <tr><td>50x</td><td>3</td></tr><tr><td>100x</td><td>2</td></tr><tr><td>250x</td><td>1</td></tr><tr><td>1000x, the Winter King</td><td>1</td></tr>
+    </tbody></table>
+    <p>A HODL or a free NUT RUSH is played as a round of its own on a fresh board, with its own FIRST FROST wheel and no woodpecker. What it wins is added to the total, and then the board comes back.</p>
+    <h3>Buy features</h3>
+    <p><b>NUT RUSH</b> is played for 50x the play amount. The open lands at least 6 nuts, so HODL always starts and FIRST FROST always spins. The rules and the values are the same; nuts and special nuts land more often than in a standard round.</p>
+    <p><b>FIRST FROST</b> is played for 65x the play amount. It is a NUT RUSH whose wheel holds only the strong rules: +1 Snowflake (30 slices), Winter Sun (25), Fat Squirrel (15), Huge Moon (15), Fast Sprouts (10) and +2 Snowflakes (5).</p>
+    <p><b>WOODPECKER</b> is played for 24x the play amount. There is no board: the woodpecker spins his wheel once and the round wins the prize.</p>
     <h3>Max win</h3>
-    <p>The most a round can win is 10,000× the play amount. If the portfolio reaches 10,000× the round ends at once and wins 10,000×.</p>`;
-  const EXTRA = `<div class="hx-legend">
-      <div class="hx-lg-tiers"><span>${art('copper')}<b>&lt;1×</b></span><span>${art('silver')}<b>1×+</b></span><span>${art('gold')}<b>5×+</b></span><span>${art('holo')}<b>25×+</b></span></div>
-      <div class="hx-lg-row">${art('whale')}<span><b>WHALE</b> takes the sum of the whole board</span></div>
-      <div class="hx-lg-row">${art('candle')}<span><b>CANDLE</b> doubles its column</span></div>
-      <div class="hx-lg-row">${art('diamond')}<span><b>DIAMOND</b> grows on every respin</span></div>
-      <div class="hx-lg-row">${art('moon')}<span><b>TO THE MOON</b> 20/20 slots: portfolio ×3</span></div>
-    </div>`;
-  const LOGO = `<svg class="hx-logo" viewBox="0 0 196 60" width="196" height="60" role="img" aria-label="HODL">
-    <path class="lg lg1" fill="url(#hxLg)" d="M2 6h12v18h18V6h12v48H32V35H14v19H2z"/>
-    <g class="lg lg2"><circle cx="75" cy="30" r="19" fill="none" stroke="url(#hxLo)" stroke-width="11"/><circle cx="75" cy="30" r="24.5" fill="none" stroke="#04140e" stroke-width="2.4" stroke-dasharray="1.6 2.2" opacity=".55"/>
-    <path d="M75 18v24" stroke="#b6ffd9" stroke-width="2" stroke-linecap="round"/><rect x="71" y="23" width="8" height="13" rx="1.5" fill="#25e89a"/></g>
-    <path class="lg lg3" fill="url(#hxLg)" d="M106 6h20a24 24 0 0 1 0 48h-20zm12 11v26h8a13 13 0 0 0 0-26z"/><path class="lg lg4" fill="url(#hxLg)" d="M160 6h12v37h22v11h-34z"/></svg>`;
-  // intro cards: drawn from the same minted tokens (they reference the stage's symbols, so no ids of their own)
-  const tk = (id, x, y, d) => `<use href="#hx-${id}" x="${x - d / 2}" y="${y - d / 2}" width="${d}" height="${d}"/>`;
-  const lockRing = (x, y, d) => `<circle cx="${x}" cy="${y}" r="${d / 2 + 3}" fill="none" stroke="#25e89a" stroke-width="1.6" opacity=".8"/>`;
-  const CARDS = [
-    { title: 'LOCK 3 AND HODL', text: 'Three tokens lock the board and start 3 respins. Every new token resets them.',
-      art: `<svg viewBox="0 0 200 120"><rect x="4" y="6" width="192" height="108" rx="8" fill="#061416" stroke="#25e89a" stroke-opacity=".35"/>
-        ${[0, 1, 2, 3, 4].map(i => `<rect x="${12 + i * 36}" y="18" width="32" height="40" rx="5" fill="#0b2022" stroke="#78ffd6" stroke-opacity=".14"/><rect x="${12 + i * 36}" y="62" width="32" height="40" rx="5" fill="#0b2022" stroke="#78ffd6" stroke-opacity=".14"/>`).join('')}
-        ${tk('copper', 28, 38, 28)}${lockRing(28, 38, 28)}${tk('silver', 100, 82, 28)}${lockRing(100, 82, 28)}${tk('gold', 172, 38, 28)}${lockRing(172, 38, 28)}
-        <g transform="translate(78 30)"><circle cx="8" cy="8" r="6" fill="#25e89a"/><circle cx="26" cy="8" r="6" fill="#25e89a"/><circle cx="44" cy="8" r="6" fill="#25e89a"/><circle cx="8" cy="8" r="9" fill="#25e89a" opacity=".25"/><circle cx="26" cy="8" r="9" fill="#25e89a" opacity=".25"/><circle cx="44" cy="8" r="9" fill="#25e89a" opacity=".25"/></g></svg>` },
-    { title: 'WHALE · CANDLE · DIAMOND', text: 'Whales take the sum of the board, Candles double a column, Diamonds grow every respin.',
-      art: `<svg viewBox="0 0 200 120"><circle cx="100" cy="60" r="52" fill="#4a9bff" opacity=".12"/><circle cx="100" cy="60" r="34" fill="#4a9bff" opacity=".14"/>
-        <rect x="24" y="8" width="26" height="104" rx="6" fill="#25e89a" opacity=".16" stroke="#7dffc6" stroke-opacity=".6"/><path d="M37 2v116" stroke="#c8ffe2" stroke-width="2" stroke-linecap="round"/>
-        ${tk('candle', 37, 84, 40)}${tk('diamond', 166, 46, 46)}${tk('whale', 100, 60, 70)}
-        <path d="M150 20l3 8 8 3-8 3-3 8-3-8-8-3 8-3zM182 78l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#fff"/></svg>` },
-    { title: 'TO THE MOON', text: 'Fill all 20 slots and the whole portfolio is multiplied by 3.',
-      art: `<svg viewBox="0 0 200 120"><circle cx="150" cy="40" r="46" fill="#a77bff" opacity=".18"/>${tk('moon', 150, 40, 62)}
-        ${[0, 1, 2, 3, 4, 5, 6].map(i => { const h = 10 + i * i * 1.7, x = 14 + i * 18, y = 108 - h - i * 6; return `<path d="M${x + 6} ${y - 6}v${h + 12}" stroke="#7dffc6" stroke-width="1.6"/><rect x="${x}" y="${y}" width="12" height="${h}" rx="2" fill="#25e89a" stroke="#d6ffea" stroke-width=".8"/>`; }).join('')}
-        ${tk('gold', 30, 30, 24)}${tk('holo', 62, 50, 22)}<path d="M96 14l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="#fff"/></svg>` },
-  ];
+    <p>The most a round can win is 10,000x the play amount. If the total reaches 10,000x the round ends at once and wins 10,000x.</p>`;
 
   LZ.boot({
-    id: 'hodl', title: 'HODL', tagline: 'Hold and win, the way traders mean it.', rtp: '96.30', layout: 'side',
-    logo: LOGO,
+    id: 'hodl', title: 'HODL', tagline: 'Diamond Paws. Hold every nut.', rtp: '96.30',
+    layout: 'bar', shell: 2, celebrate: false,
+    logo: '<img src="assets/logo.webp" alt="HODL">',
     modes: [
       { name: 'base', label: 'Standard', cost: 1, maxWin: 10000 },
-      { name: 'bull', kind: 'feature', label: 'BULL RUN', cost: 50, maxWin: 10000, blurb: 'The open mints at least 6 tokens, so HODL always starts.', confirmTitle: 'Start a BULL RUN?', confirmLabel: 'Start' }
+      { name: 'bull', kind: 'feature', label: 'NUT RUSH', cost: 50, maxWin: 10000, blurb: 'The open lands at least 6 nuts, so HODL always starts.', confirmTitle: 'Start a NUT RUSH?', confirmLabel: 'Start' },
+      { name: 'frost', kind: 'feature', label: 'FIRST FROST', cost: 65, maxWin: 10000, blurb: 'HODL always starts, and FIRST FROST spins a wheel of strong rules only.', confirmTitle: 'Start a FIRST FROST?', confirmLabel: 'Start' },
+      { name: 'woodpecker', kind: 'feature', label: 'WOODPECKER', cost: 24, maxWin: 10000, blurb: 'The woodpecker spins his wheel: 2x to 1000x, a HODL or a free NUT RUSH.', confirmTitle: 'Spin the WOODPECKER?', confirmLabel: 'Spin' }
     ],
-    introCards: CARDS,
     featureName: 'HODL', statLabel: 'HODLs',
     playLabel: 'PLAY', busyLabel: 'LIVE',
-    celebrate: false,                                 // the terminal runs its own climb (see climb())
-    rules: RULES, extra: EXTRA,
+    rules: RULES,
+    preload: ['assets/intro.jpg', 'assets/logo.webp', 'assets/trunk.webp', 'assets/hole.webp', 'assets/hole-lit.webp', 'assets/hero-miser.webp', 'assets/nut-copper.webp', 'assets/nut-silver.webp', 'assets/sprout-1.webp', 'assets/snow-off.webp'],
     mount(st, a) {
       api = a; stage = st;
-      build(); layout();
+      const app = document.getElementById('lzApp'); if (app) app.classList.add('hx-app');
+      const intro = document.getElementById('lzIntro'); if (intro) intro.classList.add('hx-intro');
+      build(); els.logo = logoEl(); setLedMax(3); layout();
+      if (window.HODLWheel) HODLWheel.mount(root);
+      document.addEventListener('click', e => { if (e.target.closest && e.target.closest('button')) sfx('click'); }, true);
+      { const y = document.getElementById('lzBuyYes'); if (y) y.addEventListener('click', () => { sfx('buyConfirm'); HS.loadRest(); }); }
+      document.addEventListener('visibilitychange', () => HS.pause(document.hidden));
       if ('ResizeObserver' in window) new ResizeObserver(layout).observe(stage); else window.addEventListener('resize', layout);
-      if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout).catch(() => {});
       resetStage();
       requestAnimationFrame(frame);
     },
     reset: resetStage,
-    onStart() { music.on = true; if (!music.timer) music.timer = setInterval(musicTick, 80); },
-    onSound(on) { music.on = !!on && !!music.timer; if (!on) music.next = 0; },
+    onStart() { HS.wake(); HS.start(); HS.ambience(true); setTimeout(() => HS.loadRest(), 1500); },
     async play(events, ctx) {
       SPD = ctx.speed(); QUICK = SPD < 0.12; root.style.setProperty('--spd', String(SPD));
       resetStage();
-      const st = { g: gen, total: 0, locked: false, left: 0, respins: 0, hodl: false, pace: 1, grown: 0 };
+      const st = { g: gen, total: 0, locked: false, left: 0, respins: 0, hodl: false, pace: 1, inner: false, max: 3 };
       const nResp = events.filter(e => e && e.type === 'respin').length;
       st.pace = nResp > 20 ? 0.7 : nResp > 13 ? 0.85 : 1;
-      for (const e of events) {
-        if (!e || st.g !== gen) continue;
-        if (e.type === 'open') await playOpen(e, ctx, st);
-        else if (e.type === 'closed') await playClosed(ctx, st);
-        else if (e.type === 'hodl') { st.hodl = true; await playHodl(e, ctx, st); }
-        else if (e.type === 'respin') await playRespin(e, ctx, st);
-        else if (e.type === 'moon') await playMoon(e, ctx, st);
-        else if (e.type === 'final') await playFinal(e, ctx, st);
-      }
+      await playEvents(events, ctx, st);
       setMusic(0);
       return { feature: st.hodl };
     },
-    idle() { setPhase('idle'); setMusic(0); root.classList.remove('last', 'winning'); }
+    idle() { setPhase('idle'); setMusic(0); HS.hold(1); root.classList.remove('last', 'winning'); if (baseFace !== 'idle') setBase('idle', 'settle'); }
   });
+  // the studio's shared bet bar (LZ.Bar, approved for every game 2026-12-02): only the accent is ours, the acorn gold
+  if (LZ.Bar) bar = LZ.Bar.attachShell({ accent: '#f2c14e', onLayout: () => { if (root) layout(); } });
 })();
