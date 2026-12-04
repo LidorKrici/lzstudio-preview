@@ -24,6 +24,13 @@
 <script>document.documentElement.className='js'+(matchMedia('(prefers-reduced-motion: reduce)').matches?' reduce':'')+(matchMedia('(hover: hover) and (pointer: fine)').matches?' fine':' coarse');setTimeout(function(){var c=document.documentElement.classList;if(!c.contains('ready'))c.add('ready','failsafe')},6000);</script>
 </head>
 <body data-page="game" data-theme="ink">
+<script src="../assets/theia-sting.js?v=d15e5577"></script>
+<script>(function(){if(!window.TheiaSting)return;var release,open,el;
+var hold=new Promise(function(r){release=r}),opened=new Promise(function(r){open=r});
+var under={style:{get transform(){return''},set transform(v){el=el||document.getElementById('main');if(v)open();if(!el)return;
+el.style.transformOrigin=v?'50% '+(scrollY+innerHeight/2)+'px':'';el.style.transform=v}}};
+var done=TheiaSting.play({once:'theia-sting',under:under,hold:hold});
+window.THEIA_STING={release:release,opened:Promise.race([opened,done]),done:done};})();</script>
 <a class="skip" href="#main">Skip to content</a>
 <header class="nav" data-nav>
   <a class="nav-brand" href="../index.html" aria-label="THEIA, home"><svg viewBox="0 0 134 134" aria-hidden="true" focusable="false"><rect x="11" y="11" width="112" height="112" rx="27" fill="none" stroke="currentColor" stroke-width="13"/><circle cx="67" cy="67" r="17" fill="currentColor"/></svg><span>THEIA</span></a>
@@ -47,7 +54,7 @@
       <h1 class="game-title" data-chars>HODL</h1>
       <p class="g-tag">The whole game is the hold-and-win.</p>
       <div class="game-actions">
-        <button class="btn btn-accent" type="button" data-demo="../work/media/hodl/demo/front/index.html?v=033b22e0"><span>Play the demo</span></button>
+        <button class="btn btn-accent" type="button" data-demo="../work/media/hodl/demo/front/index.html?v=033b22e0&amp;lzsting=0"><span>Play the demo</span></button>
         
         <small>Play money, in the browser.</small>
       </div>
@@ -126,7 +133,7 @@
   <p class="foot-copy">&copy; 2026 Theia Studio</p>
 </footer>
 </section>
-<div class="game-dock" data-dock><button class="btn btn-accent" type="button" data-demo="../work/media/hodl/demo/front/index.html?v=033b22e0"><span>Play the demo</span></button></div>
+<div class="game-dock" data-dock><button class="btn btn-accent" type="button" data-demo="../work/media/hodl/demo/front/index.html?v=033b22e0&amp;lzsting=0"><span>Play the demo</span></button></div>
 </main>
 
 <dialog class="demo" data-demo-dialog aria-label="HODL demo">
@@ -134,6 +141,6 @@
   <iframe title="HODL demo" allow="autoplay; fullscreen" loading="lazy"></iframe>
 </dialog>
 <div class="curtain" data-curtain aria-hidden="true"><div class="curtain-count" data-count>0</div></div>
-<script src="../assets/game.js?v=6396ab68" defer></script>
+<script src="../assets/game.js?v=7e37b57a" defer></script>
 </body>
 </html>
