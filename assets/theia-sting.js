@@ -231,8 +231,8 @@ void main(){
       let M = 0, VW = 0, VH = 0;
       function layout() {
         VW = box.clientWidth || innerWidth; VH = box.clientHeight || innerHeight; M = Math.min(VW, VH);
-        let dpr = Math.min(window.devicePixelRatio || 1, 2);
-        dpr = Math.min(dpr, Math.sqrt(3.7e6 / (VW * VH)));                 // keep the pixel count sane on very large screens
+        // full sharpness on phones (up to 3x), within a pixel budget that keeps very large screens smooth
+        const dpr = Math.min(window.devicePixelRatio || 1, 3, Math.sqrt(3.7e6 / (VW * VH)));
         cv.width = Math.max(1, Math.round(VW * dpr)); cv.height = Math.max(1, Math.round(VH * dpr));
         gl.viewport(0, 0, cv.width, cv.height);
         svg.setAttribute('viewBox', `0 0 ${VW} ${VH}`);
@@ -315,6 +315,9 @@ void main(){
       }
       function frame(now) {
         if (done) return;
+        // a phone turned sideways (or a browser bar sliding away) does not always send a usable resize event:
+        // check the size every frame, so the picture is never stretched
+        if (box.clientWidth !== VW || box.clientHeight !== VH) layout();
         const dt = last === null ? 0 : Math.min(Math.max(now - last, 0) / 1000, 1 / 30);
         const gap = last === null ? 1 : (now - last) / 1000;
         last = now; clock += dt;
