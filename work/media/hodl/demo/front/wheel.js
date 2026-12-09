@@ -135,6 +135,7 @@
     const v = (k, x) => w.o.style.setProperty(k, x.toFixed(1) + 'px');
     const rb = RIM[w.wood ? 'wood' : 'frost']; v('--rx', rb.x * R); v('--ry', rb.y * R); v('--rw', rb.w * R); v('--rh', rb.h * R);
     v('--pw', pw * R); v('--ph', ph * R); v('--py', -pTop * R);
+    v('--rimgap', (1 - pTop) * R);                             // from the rim down to the panels' tops (HODL hides the rim: game.css)
     v('--ic', s * 0.82); v('--ic-y', -(mid + 0.004) * R);
     v('--num-h', s * 0.42); v('--num-y', -(mid + 0.004) * R); v('--num-w', s * 0.8);
     const pegH = s * 0.5; v('--peg-w', pegH / 2.6); v('--peg-h', pegH); v('--peg-y', -(RING + 0.012) * R);

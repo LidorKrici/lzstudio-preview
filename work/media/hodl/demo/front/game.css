@@ -316,3 +316,10 @@ body{background:#0b0d16}
 .hx-buyx{position:absolute;right:3.5%;top:4%;width:44px;height:44px;padding:0;border:0;background:none;cursor:pointer;font:800 30px/1 Manrope,sans-serif;color:#fff3dc;-webkit-text-stroke:4px var(--ink);paint-order:stroke fill}
 @keyframes hxMenuIn{from{opacity:0;transform:translate(-50%,-50%) scale(.94)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
 .hx-cell.peeking{z-index:6}
+
+/* the wheels without their stump and their bark rim (Lidor, 2026-12-09: "without the background, only the tiles", and then
+   "that part too, I want it clean"): the stump picture stays in place for the layout, unseen; only the panels turn */
+.hw .hw-stump{visibility:hidden}
+.hw .hw-rim{display:none}
+.hw .hw-bird{translate:0 var(--rimgap,0px)}                       /* the woodpecker comes down onto the panels */
+.hw .hw-ptr{translate:0 calc(var(--rimgap,0px) * .5)}               /* and the pointer to just over their tops */

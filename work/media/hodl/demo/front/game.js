@@ -155,7 +155,9 @@
   function placeHero(x, y, w, h) {
     const V = window.HD_VID, VA = V ? V.w / V.h : 646 / 820, HK = Math.max(1, VA / (646 / 820)), cx = V && V.cx != null ? V.cx : 0.5;
     const w1 = w * HK, pw = Math.min(w1, h * VA);
-    place(els.hero, x + w / 2 - (w1 - pw) / 2 - cx * pw, y, w1, h);
+    // his feet stand 7% above the bottom of the picture (room for the joy hop and his shadow): he goes down by 6%, onto the
+    // ground at the foot of the stage, instead of standing in the air above it (Lidor, 2026-12-09)
+    place(els.hero, x + w / 2 - (w1 - pw) / 2 - cx * pw, y + pw / VA * 0.06, w1, h);
   }
   function place(el, x, y, w, h) { if (!el) return; const s = el.style; s.left = Math.round(x) + 'px'; s.top = Math.round(y) + 'px'; s.width = Math.max(0, Math.round(w)) + 'px'; s.height = Math.max(0, Math.round(h)) + 'px'; }
   function layout() {
@@ -1033,6 +1035,7 @@
     },
     idle() { setPhase('idle'); setMusic(0); HS.hold(1); root.classList.remove('last', 'winning'); if (baseFace !== 'idle') setBase('idle', 'settle'); }
   });
+  // oneRow: a short wide screen keeps the one centred row of the desktop, not the column at the side (Lidor, 2026-12-09)
   // the studio's shared bet bar (LZ.Bar, approved for every game 2026-12-02): only the accent is ours, the acorn gold
-  if (LZ.Bar) bar = LZ.Bar.attachShell({ accent: '#f2c14e', onLayout: () => { if (root) layout(); } });
+  if (LZ.Bar) bar = LZ.Bar.attachShell({ accent: '#f2c14e', oneRow: 640, onLayout: () => { if (root) layout(); } });
 })();
