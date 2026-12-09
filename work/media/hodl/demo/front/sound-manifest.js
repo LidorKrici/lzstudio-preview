@@ -71,9 +71,9 @@ window.HD_SND = {
   "whale": {"dur":1.6,"kb":10.8},
   "whale_hit": {"dur":1.6,"kb":13.1},
   "whale_rise": {"dur":0.75,"kb":3.7},
-  "win_1": {"dur":1.4,"kb":14},
-  "win_2": {"dur":1.8,"kb":14.4},
-  "win_3": {"dur":2.5,"kb":18},
+  "win_1": {"dur":1.8,"kb":18.7},
+  "win_2": {"dur":2.2,"kb":20.4},
+  "win_3": {"dur":2.8,"kb":25.3},
   "win_4": {"dur":3,"kb":20.6},
   "win_tick": {"dur":0.12,"kb":1.1}
  },

@@ -21,6 +21,8 @@
 (function () {
   'use strict';
   const PIC = n => 'wheel-assets/' + n + '.webp';
+  // the rim tiles' box in stump radii, from the centre, straight up (node tools/build-wheel-rim.mjs)
+  const RIM = {"wood":{"n":24,"x":-0.13396,"y":-0.9934,"w":0.26792,"h":0.15117},"frost":{"n":24,"x":-0.13416,"y":-0.9949,"w":0.26833,"h":0.2468}};
   const GAME = n => 'assets/' + n + '.webp';                  // the game's own pictures: digits (dg-*, dw-*), t-hodl, bull-run
 
   // ---- the slice order: a copy of math/game.mjs `spread()` and its three wheels ----
@@ -78,6 +80,12 @@
     o.setAttribute('aria-hidden', 'true');
     const wheel = el('div', 'hw-wheel'), disc = el('div', 'hw-disc');
     disc.append(el('img', 'hw-stump', PIC(wood ? 'stump' : 'stump-frost')));
+    // the bark rim is its own ring of pictures, drawn 1:1 like the panels (tools/build-wheel-rim.mjs prints RIM)
+    const rk = wood ? 'wood' : 'frost', rb = RIM[rk];
+    for (let i = 0; i < rb.n; i++) {
+      const t = el('div', 'hw-s hw-rim'); t.style.transform = `rotate(${(i * 360 / rb.n).toFixed(3)}deg)`;
+      const im = el('img', '', PIC('rim-' + rk + '-' + i)); t.append(im); disc.append(t);
+    }
     const slices = order.map((id, i) => {
       const s = el('div', 'hw-s t-' + TIER[id]); s.style.transform = `rotate(${(i * STEP).toFixed(2)}deg)`;
       s.append(el('img', 'hw-panel', PIC('panel-' + TIER[id])));
@@ -125,6 +133,7 @@
     const st = w.wheel.style;
     st.left = (cx - R).toFixed(1) + 'px'; st.top = (cy - R).toFixed(1) + 'px'; st.width = st.height = (2 * R).toFixed(1) + 'px';
     const v = (k, x) => w.o.style.setProperty(k, x.toFixed(1) + 'px');
+    const rb = RIM[w.wood ? 'wood' : 'frost']; v('--rx', rb.x * R); v('--ry', rb.y * R); v('--rw', rb.w * R); v('--rh', rb.h * R);
     v('--pw', pw * R); v('--ph', ph * R); v('--py', -pTop * R);
     v('--ic', s * 0.82); v('--ic-y', -(mid + 0.004) * R);
     v('--num-h', s * 0.42); v('--num-y', -(mid + 0.004) * R); v('--num-w', s * 0.8);

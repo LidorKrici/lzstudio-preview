@@ -204,8 +204,11 @@
     function layout() {
       const w = o.fixed ? window.innerWidth : host.clientWidth, ht = o.fixed ? window.innerHeight : host.clientHeight;
       if (!w || !ht) return;
-      const size = o.size || sizeOf(w, ht);
+      let size = o.size || sizeOf(w, ht);
       const z = { ...SIZES[size] };
+      // o.oneRow (px, opt-in, off by default): a short screen at least this wide keeps every button in the one bottom row,
+      // with the boxes of its own size, instead of the column on the right above the row (Lidor 2026-12-08, Slingbug only)
+      if (!o.size && o.oneRow && (size === 'land' || size === 'tiny') && w >= o.oneRow) size = 'desk';
       // Phones upright: five buttons in a row around the spin button. Narrow phones get smaller boxes, never under 44px.
       if (size === 'port') z.b = Math.max(44, Math.min(z.b, Math.floor((w - 24 - z.s - 4 * 6) / 4)));
       el.root.style.setProperty('--b', z.b + 'px');

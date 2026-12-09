@@ -102,7 +102,7 @@
     root.innerHTML = `
       ${img('logo', 'hx-logo')}
       <div class="hx-amb" id="hxAmb" aria-hidden="true"></div>
-      <div class="hx-hero" id="hxHero"><img class="hx-face" src="${IMG('hero-miser')}" alt=""><img class="hx-face" alt="" style="opacity:0"></div>
+      <div class="hx-hero" id="hxHero"><img class="hx-face" src="${IMG('hero-miser3d')}" alt=""><img class="hx-face" alt="" style="opacity:0"><canvas class="hx-face hx-live" hidden></canvas></div>
       <div class="hx-total dg" id="hxValue" role="status" aria-live="off"></div>
       <div class="hx-snow" id="hxHud">${img('snow-off')}${img('snow-off')}${img('snow-off')}${img('snow-off')}${img('snow-off')}</div>
       <img class="hx-rule" id="hxRule" alt="" draggable="false" hidden>
@@ -112,7 +112,7 @@
       <div class="hx-fx" id="hxFx" aria-hidden="true"></div>`;
     stage.append(root);
     for (const id of ['Amb', 'Hero', 'Value', 'Hud', 'Rule', 'Book', 'Board', 'Card', 'Win', 'WinT', 'WinX', 'Fx']) els[id[0].toLowerCase() + id.slice(1)] = root.querySelector('#hx' + id);
-    leds = [...els.hud.children]; els.faces = [...els.hero.children]; els.trunk = root.querySelector('.hx-trunk'); els.ground = root.querySelector('.hx-ground');
+    leds = [...els.hud.children]; els.faces = [...els.hero.querySelectorAll('img.hx-face')]; els.trunk = root.querySelector('.hx-trunk'); els.ground = root.querySelector('.hx-ground');
     for (let c = 0; c < CELLS; c++) {
       const cell = api.h('div', { class: 'hx-cell', style: `--i:${(c % COLS) + Math.floor(c / COLS)}` });
       const sym = REEL.slice(c % REEL.length).concat(REEL.slice(0, c % REEL.length));
@@ -150,6 +150,13 @@
   // the trunk picture: its flat face runs from 12% to 86% of the width and is centred at 47% of the height (measured from its alpha)
   const TRUNK = { face: 0.7, cx: 0.49, cy: 0.47, ratio: 2048 / 1638 };
   function buyOpen(v) { if (!els.buyMenu) return; if (v && els.buyMenu.hidden) sfx('buyOpen'); els.buyMenu.hidden = !v; els.buyBtn.setAttribute('aria-expanded', v ? 'true' : 'false'); }
+  // the miser's video box is wider than he is (his tail swings out when he turns to walk): the element gets as much wider,
+  // so he keeps his size, and is placed by where he stands in the box (HD_VID.cx) so he stays where he was
+  function placeHero(x, y, w, h) {
+    const V = window.HD_VID, VA = V ? V.w / V.h : 646 / 820, HK = Math.max(1, VA / (646 / 820)), cx = V && V.cx != null ? V.cx : 0.5;
+    const w1 = w * HK, pw = Math.min(w1, h * VA);
+    place(els.hero, x + w / 2 - (w1 - pw) / 2 - cx * pw, y, w1, h);
+  }
   function place(el, x, y, w, h) { if (!el) return; const s = el.style; s.left = Math.round(x) + 'px'; s.top = Math.round(y) + 'px'; s.width = Math.max(0, Math.round(w)) + 'px'; s.height = Math.max(0, Math.round(h)) + 'px'; }
   function layout() {
     // on a phone on its side the bar keeps a column of buttons over the right edge: nothing is placed under it
@@ -173,7 +180,7 @@
       place(els.logo, (side - lw) / 2, H * 0.015, lw, lh);
       const th = clamp(H * 0.085, 20, 92), ty = H * 0.015 + lh;
       place(els.value, 0, ty, side, th);
-      place(els.hero, side * 0.03, ty + th, side * 0.94, H - ty - th);
+      placeHero(side * 0.03, ty + th, side * 0.94, H - ty - th);
       const s = clamp(Math.min(by * 0.95, bh * 0.1), 26, 96); place(els.hud, W / 2 - s * ledN * 0.583, Math.max(2, by - s * 0.72), s * ledN * 1.167, s); hudRule(s);
       // the round BUY BONUS button beside the board, in the middle of its height
       const s2 = Math.min(side * 0.62, bh * 0.34, 190); place(els.buyBtn, bx + bw + (side - s2) / 2, by + (bh - s2) / 2, s2, s2);
@@ -184,12 +191,16 @@
       place(els.hud, W / 2 - hr * ledN * 0.583, hy, hr * ledN * 1.167, hr); hudRule(hr);
       by = hy + hr + H * 0.008;
       bw = Math.min(W * 0.98, (H * 0.76 - by) * 1.25); bh = bw / 1.25; bx = (W - bw) / 2;
-      const ry = by + bh, room = H - ry, hh = room * 0.98, hw = 0;   // on a phone the squirrel only peeks from the hollows (Lidor, 2026-12-04)
-      place(els.hero, W * 0.03, ry + room - hh, hw, hh);
-      const rx = W * 0.03 + (hw ? hw + W * 0.02 : 0), rw = W - rx - W * 0.03, top = ry + room * 0.04;
+      // under the board: the miser stands bottom left, on the snow at the trunk's foot (Lidor, 2026-12-05: "במסך צר אפשר
+      // לשים את הסנאי באיזור"), the total and BUY BONUS stay in the middle. Too little room: he is left out.
+      const ry = by + bh, room = H - ry, VA = 646 / 820;   // the miser himself (his video box may be wider: placeHero)
+      let hh = room * 0.97, hw = hh * VA; if (hw > W * 0.3) { hw = W * 0.3; hh = hw / VA; }
+      if (hh < 64) hw = hh = 0;
+      if (hw) placeHero(W * 0.03, H - hh, hw, hh); else place(els.hero, 0, 0, 0, 0);
+      const full = W * 0.94, rx = W * 0.03 + (hw ? hw + W * 0.01 : 0), rw = W - 2 * rx, top = ry + room * 0.04;
       const th = Math.min(room * 0.26, rw * 0.3); place(els.value, rx, top, rw, th);
       // the round BUY BONUS button under the total
-      const s2 = Math.min(rw * 0.34, room - th - room * 0.12, 150); place(els.buyBtn, rx + (rw - s2) / 2, top + th + (H - top - th - s2) / 2, s2, s2);
+      const s2 = Math.min(full * 0.34, rw * 0.9, room - th - room * 0.12, 150); place(els.buyBtn, (W - s2) / 2, top + th + (H - top - th - s2) / 2, s2, s2);
     }
     place(els.book, bx, by, bw, bh);
     if (els.trunk) {
@@ -257,7 +268,7 @@
   function hold(ms) { if (api.reduced || QUICK || ms <= 0) return 0; const d = ms * Math.min(1, SPD * 1.4); holdUntil = now() + d; root.classList.add('hold'); return d; }
   const holdSleep = (ctx, ms, extra) => ctx.sleep(hold(ms) / Math.max(SPD, 0.05) + (extra || 0));
   const centre = c => { const r = cells[c].getBoundingClientRect(), b = root.getBoundingClientRect(); return { x: r.left - b.left + r.width / 2, y: r.top - b.top + r.height / 2 }; };
-  const heroAt = () => { const r = els.hero.getBoundingClientRect(), b = root.getBoundingClientRect(); return { x: r.left - b.left + r.width / 2, y: r.top - b.top + r.height * 0.4 }; };
+  const heroAt = () => { const r = els.hero.getBoundingClientRect(), b = root.getBoundingClientRect(); return { x: r.left - b.left + r.width * (window.HD_VID && window.HD_VID.cx != null ? window.HD_VID.cx : 0.5), y: r.top - b.top + r.height * 0.4 }; };
 
   function frame(t) {
     requestAnimationFrame(frame);
@@ -269,7 +280,7 @@
       if (p >= 1) { hero.shown = hero.to; hero.live = false; }
       showTotal(Math.round(hero.shown / 10) * 10);
     }
-    moveHero(t); ambientSnow(t); moveBg(t); glint(t); idlePeek(t);
+    liveStep(t); moveHero(t); ambientSnow(t); moveBg(t); glint(t); idlePeek(t);
   }
 
   /* ---------- The squirrel: one drawing at a time, moved with weight (as Anvil Heart moves its smith) ----------
@@ -281,7 +292,7 @@
   let baseFace = 'idle', faceNow = 'idle', faceWant = 'idle', move = null;
   function swapFace(n) {
     faceNow = n;
-    const [a, b] = els.faces, want = IMG('hero-miser');   // one drawing for now: the old miser beside the board (Lidor, 2026-12-04)
+    const [a, b] = els.faces, want = IMG('hero-miser3d');   // the first frame of the 3D miser's rest loop, until his video plays (Lidor, 2026-12-05)
     if (a.src.endsWith(want)) return;
     const go = () => {
       if (faceNow !== n) return;
@@ -292,6 +303,7 @@
     if (b.src.endsWith(want) && b.complete && b.naturalWidth) go(); else { b.onload = () => { b.onload = null; go(); }; b.src = want; }
   }
   function act(kind, rate) {
+    if (live.on) { if (kind === 'hop' || kind === 'cheer' || kind === 'hug') liveGo('joy'); else if (kind === 'flinch') liveGo('panic'); }
     if (api.reduced || QUICK) { if (faceWant !== faceNow) swapFace(faceWant); return; }
     if (move && !move.swapped && faceWant !== faceNow) swapFace(faceWant);
     move = { kind, t0: now(), dur: MOVE[kind] * (rate || 1) * Math.max(0.55, SPD), swapped: false };
@@ -299,6 +311,7 @@
   function setBase(n, kind) { baseFace = n; faceWant = n; if (kind) act(kind); else swapFace(n); }
   const hump = (p, a, b) => (p <= a || p >= b ? 0 : Math.sin(Math.PI * (p - a) / (b - a)));
   function moveHero(t) {
+    if (live.on) { if (els.hero.style.transform) els.hero.style.transform = ''; return; }   // the 3D miser moves for real: no squash on top
     const s = t / 1000;
     let sy = 1 + Math.sin(s * 1.9) * 0.008, sx = 1 - Math.sin(s * 1.9) * 0.004, rot = Math.sin(s * 0.9) * 0.6, dy = 0;
     if (baseFace === 'panic') rot += Math.sin(s * 38) * 1.1;          // he trembles while the last respin runs
@@ -321,6 +334,92 @@
       }
     }
     els.hero.style.transform = `translateY(${(dy * 100).toFixed(2)}%) rotate(${rot.toFixed(2)}deg) scale(${sx.toFixed(4)},${sy.toFixed(4)})`;
+  }
+
+  /* ---------- The 3D miser (Lidor, 2026-12-05: "put it in"): real motion rendered in Blender (tools/blender/miser_rig.py),
+   * played from alpha-packed video (tools/build-miser-video.mjs: colour on top, alpha below) on one WebGL canvas, like the
+   * smith of Anvil Heart. The rest loop runs all the time; joy (a good nut, HODL, a win) and panic (the last respin, repeated
+   * while it lasts) leave the first pose of the rest loop and end on it, so going back is seamless; going in is a 160 ms
+   * cross-dissolve. Desktop only, like the drawing it replaces. Without WebGL or video (or on a file:// page, where the browser
+   * will not hand the frame over) the still first frame stays, with the old gentle sway. */
+  const MV = window.HD_VID, LIVE_FADE = 160;
+  const live = { tried: false, on: false, gl: null, cur: '', a: 0, fadeAt: 0, oldOK: false, newOK: false, upT: -1, vids: {} };
+  function liveInit() {
+    live.tried = true;
+    if (!MV || api.reduced) return;
+    const cv = els.hero.querySelector('.hx-live'); cv.width = MV.w; cv.height = MV.h;
+    const gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false });
+    if (!gl) return;
+    const sh = (k, src) => { const x = gl.createShader(k); gl.shaderSource(x, src); gl.compileShader(x); return x; };
+    const pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p;varying vec2 uv;void main(){uv=p;gl_Position=vec4(p.x*2.-1.,1.-p.y*2.,0.,1.);}'));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec2 uv;uniform sampler2D t;uniform float k;void main(){vec3 c=texture2D(t,vec2(uv.x,uv.y*.5)).rgb;float a=texture2D(t,vec2(uv.x,.5+uv.y*.5)).r;gl_FragColor=vec4(min(c,vec3(a)),a)*k;}'));
+    gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return;
+    gl.useProgram(pr);
+    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    const lp = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
+    live.tx = [0, 1].map(() => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); for (const [q, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, q, v); return t; });
+    live.uk = gl.getUniformLocation(pr, 'k'); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.clearColor(0, 0, 0, 0);
+    for (const [n, c] of Object.entries(MV.clips)) {
+      const v = document.createElement('video');
+      v.muted = true; v.defaultMuted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto'; v.loop = !!c.loop;
+      v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1';   // not fully invisible: a browser may pause a video it cannot see
+      v.addEventListener('error', () => { if (n === 'idle') liveOff(); });
+      v.src = c.src; document.body.append(v); live.vids[n] = v;
+    }
+    Object.assign(live, { gl, cv });
+    liveGo('idle', true);
+  }
+  function liveOff() { live.gl = null; live.on = false; if (live.cv) live.cv.hidden = true; els.faces.forEach(f => { f.hidden = false; }); }
+  // switch clip; the last frame of the one before stays in the other texture and dissolves out once the new one shows
+  // The rest loop walks: he side-steps a little right and left (Lidor, 2026-12-06). Its video stays in place and HD_VID gives,
+  // per frame, how far he has walked (dx, a share of the video's width): the canvas moves by as much. An action plays where he
+  // stands, and the rest loop then goes on from where it left off, so he never jumps back to the middle.
+  function liveGo(n, cut) {
+    const v = live.vids[n]; if (!live.gl || !v || live.cur === n) return;
+    const old = live.vids[live.cur]; if (old) old.pause();
+    if (live.cur === 'idle' && old) live.idleT = old.currentTime;
+    live.oldOK = !cut && live.newOK; live.a ^= 1; live.newOK = false; live.fadeAt = 0; live.cur = n; live.upT = -1;
+    const at = n === 'idle' && MV.clips.idle.dx ? (live.idleT || 0) : 0;
+    try { if (Math.abs(v.currentTime - at) > 0.01) v.currentTime = at; } catch (e) { /* not seekable yet */ }
+    v.play().catch(() => {});
+  }
+  function liveWalk(v) {
+    const dx = MV.clips.idle.dx; if (!dx || live.cur !== 'idle') return;
+    // the canvas fills the hero's box and shows the video contained in it: dx is a share of the picture, not of the box
+    const pw = Math.min(live.cv.clientWidth, live.cv.clientHeight * MV.w / MV.h);
+    const i = Math.round(v.currentTime * MV.fps) % dx.length, x = (dx[i] * pw).toFixed(1) + 'px';
+    if (live.cv.style.translate !== x) live.cv.style.translate = x;
+  }
+  function liveDraw(t) {
+    const gl = live.gl, k = live.oldOK ? (live.fadeAt ? Math.min(1, (t - live.fadeAt) / LIVE_FADE) : 0) : 1;
+    gl.viewport(0, 0, MV.w, MV.h); gl.clear(gl.COLOR_BUFFER_BIT);
+    if (k < 1) { gl.bindTexture(gl.TEXTURE_2D, live.tx[live.a ^ 1]); gl.uniform1f(live.uk, 1 - k); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+    if (live.newOK) { gl.bindTexture(gl.TEXTURE_2D, live.tx[live.a]); gl.uniform1f(live.uk, k); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+    if (k >= 1) live.oldOK = false;
+  }
+  function liveStep(t) {
+    if (!live.tried && root.dataset.shape !== 'xs') liveInit();
+    if (!live.gl) return;
+    const v = live.vids[live.cur]; if (!v) return;
+    if (root.dataset.shape === 'xs') { if (!v.paused) v.pause(); return; }
+    if (v.paused && !v.ended && !document.hidden) v.play().catch(() => {});
+    // an action that ended goes back to the rest loop (from its first frame: the action ended on that pose)
+    if (live.cur !== 'idle' && (v.ended || v.currentTime >= MV.clips[live.cur].dur - 0.03)) {
+      if (live.cur === 'panic' && baseFace === 'panic') { v.currentTime = 0; v.play().catch(() => {}); }
+      else { liveGo('idle', !MV.clips.idle.dx); return; }   // back where it left off: a short dissolve
+    }
+    const fresh = v.readyState >= 2 && !v.seeking && v.currentTime !== live.upT;
+    if (fresh) {
+      const gl = live.gl;
+      try { gl.bindTexture(gl.TEXTURE_2D, live.tx[live.a]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v); }
+      catch (e) { liveOff(); return; }
+      live.upT = v.currentTime; if (!live.newOK) { live.newOK = true; live.fadeAt = t; }
+      liveWalk(v);
+      if (!live.on) { live.on = true; live.cv.hidden = false; els.faces.forEach(f => { f.hidden = true; }); }
+    }
+    if (fresh || live.oldOK) liveDraw(t);
   }
 
   /* ---------- Snow falling all the time behind the board (painted flakes). Cosmetic. ---------- */
@@ -803,7 +902,11 @@
       for (const t of tokens) if (t) { const tok = t; ctx.sleep(k * 24).then(() => { if (g === gen) kick(tok.el, 'pulse'); }); k++; }
       await ctx.sleep(k * 24 + 100);
     }
-    if (won) { bump(); const h = heroAt(); burst(h.x, h.y, ['acorn', 'glint', 'leaf'], 12, { up: true, power: D * 3, life: 900 }); sfx('stamp', { ok: true }); }
+    // every payout is heard (Lidor 2026-12-04: "there is no win sound when I win a little"): the win chord grows with the win,
+    // a payout under the bet still gets the small chord; only an empty result gets the soft stamp. A win under the big
+    // counter plays its harp-and-bells sound alone (2026-12-05): the stamp's strum on top of it muddied it
+    if (won) { bump(); const h = heroAt(); burst(h.x, h.y, ['acorn', 'glint', 'leaf'], 12, { up: true, power: D * 3, life: 900 }); if (big) sfx('stamp', { ok: true }); else sfx('winHit', { k: x >= 5 ? 2 : x >= 2 ? 1 : 0 }); }
+    else if (e.payout > 0) sfx('winHit', { k: 0 });
     else sfx('stamp', { ok: false });
     await ctx.sleep(big ? 500 : won ? 1000 : 900);
     if (g !== gen) return;
@@ -902,7 +1005,7 @@
     featureName: 'HODL', statLabel: 'HODLs',
     playLabel: 'PLAY', busyLabel: 'LIVE',
     rules: RULES,
-    preload: ['assets/intro.jpg', 'assets/logo.webp', 'assets/trunk.webp', 'assets/hole.webp', 'assets/hole-lit.webp', 'assets/hero-miser.webp', 'assets/nut-copper.webp', 'assets/nut-silver.webp', 'assets/sprout-1.webp', 'assets/snow-off.webp'],
+    preload: ['assets/intro.jpg', 'assets/logo.webp', 'assets/bar-frame.webp', 'assets/bar-plaque.webp', 'assets/bar-plaque-sq.webp', 'assets/bar-spin.webp', 'assets/bar-btn.webp', 'assets/bar-i-spin.webp', 'assets/trunk.webp', 'assets/hole.webp', 'assets/hole-lit.webp', 'assets/hero-miser3d.webp', 'assets/nut-copper.webp', 'assets/nut-silver.webp', 'assets/sprout-1.webp', 'assets/snow-off.webp'],
     mount(st, a) {
       api = a; stage = st;
       const app = document.getElementById('lzApp'); if (app) app.classList.add('hx-app');

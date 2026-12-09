@@ -11,6 +11,7 @@
 .hw-disc{position:absolute;inset:0;will-change:transform}
 .hw-stump{position:absolute;inset:0;width:100%;height:100%}
 .hw-s{position:absolute;left:50%;top:50%;width:0;height:0}
+.hw-rim img{position:absolute;left:var(--rx);top:var(--ry);width:var(--rw);height:var(--rh)}
 /* every piece of a slice is placed from the centre of the stump, straight up; the slice itself is turned */
 .hw-panel{position:absolute;left:calc(var(--pw) / -2);top:var(--py);width:var(--pw);height:var(--ph);object-fit:fill;transition:filter .3s}
 .hw-ic{position:absolute;left:calc(var(--ic) / -2);top:calc(var(--ic-y) - var(--ic) / 2);width:var(--ic);height:var(--ic);object-fit:contain}
@@ -74,5 +75,5 @@
 
 /* the two new buy signs beside NUT RUSH: game.js moves the shell's buttons and adds hx-buy, as it does for NUT RUSH.
    Both signs are 700 high by about 494 wide (the same as NUT RUSH: height over width 1.42). */
-.hx-app .lz-feat.hx-buy[data-mode="frost"]{background-image:url("wheel-assets/buy-frost.webp")}
-.hx-app .lz-feat.hx-buy[data-mode="woodpecker"]{background-image:url("wheel-assets/buy-woodpecker.webp")}
+.hx-app .lz-feat.hx-buy[data-mode="frost"]{background-image:url("wheel-assets/buy-frost-blank.webp")}
+.hx-app .lz-feat.hx-buy[data-mode="woodpecker"]{background-image:url("wheel-assets/buy-woodpecker-blank.webp")}

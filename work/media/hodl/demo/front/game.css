@@ -31,7 +31,7 @@ body{background:#0b0d16}
 .hx-logo{object-fit:contain;z-index:2}
 /* the squirrel: two stacked drawings for the crossfade; game.js moves the box every frame (breathing, sway, the moves) */
 .hx-hero{transform-origin:50% 100%;z-index:3;will-change:transform}
-.hx:is([data-shape="tall"],[data-shape="xs"]) .hx-hero{display:none}   /* beside the board stands the old miser, on desktop only; the small one peeks from the hollows (Lidor, 2026-12-04) */
+/* the miser stands beside the board on a desktop and under it, bottom left, on a phone (Lidor, 2026-12-05); never in the tiny popout (below) */
 .hx-face{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:50% 100%}
 /* snow falling behind the board */
 .hx-amb{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden}
@@ -147,8 +147,11 @@ body{background:#0b0d16}
 .hx.hold *{animation-play-state:paused!important}
 
 /* NUT RUSH: the shell's buy button wearing the painted sign */
-.hx-app .lz-feat.hx-buy{z-index:5;display:block;padding:0;margin:0;border:0;border-radius:0;min-width:0;background:url("assets/bull-run.webp") center/contain no-repeat;color:transparent;box-shadow:none;cursor:pointer;transition:transform .15s}
+.hx-app .lz-feat.hx-buy{z-index:5;display:block;padding:0;margin:0;border:0;border-radius:0;min-width:0;background:url("assets/buy-rush.webp") center/contain no-repeat;color:transparent;container-type:inline-size;box-shadow:none;cursor:pointer;transition:transform .15s}
 .hx-app .lz-feat.hx-buy>*{visibility:hidden}
+/* the price of each bonus on its purple plank, in place of the painted BONUS BUY and cart (Lidor, 2026-12-05) */
+.hx-app .lz-feat.hx-buy>small{visibility:visible;position:absolute;left:12%;right:12%;top:72.4%;height:12.6%;display:flex;align-items:center;justify-content:center;
+  font:800 13cqw/1 Manrope,sans-serif;letter-spacing:.02em;color:#ffe08a;-webkit-text-stroke:.55cqw var(--ink);paint-order:stroke fill;white-space:nowrap;pointer-events:none}
 .hx-app .lz-feat.hx-buy:hover:not(:disabled){transform:scale(1.05) rotate(-1.5deg)}
 .hx-app .lz-feat.hx-buy:active:not(:disabled){transform:scale(.96)}
 .hx-app .lz-feat.hx-buy:disabled{opacity:.5;cursor:default}
@@ -159,19 +162,25 @@ body{background:#0b0d16}
 #lzBuy .lz-sheet{width:min(94vw,600px);max-width:none;aspect-ratio:1200/553;overflow:visible;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:7% 11%;box-sizing:border-box;border:0;border-radius:0;box-shadow:none;background:url("assets/panel.webp") center/100% 100% no-repeat;text-align:center}
 #lzBuy h2{margin:0;font:800 clamp(17px,3.6vw,26px)/1.15 Manrope,sans-serif;color:#ffe08a;-webkit-text-stroke:4px var(--ink);paint-order:stroke fill}
 #lzBuy p{margin:2px 0 6px;font:700 clamp(11px,2.3vw,15px)/1.4 Manrope,sans-serif;color:#fff3dc;-webkit-text-stroke:3px var(--ink);paint-order:stroke fill}
-#lzBuy .lz-btns{display:flex;gap:4%;justify-content:center;width:100%}
-#lzBuy .lz-btns button{flex:0 1 42%;aspect-ratio:600/201;min-height:0;padding:0;border:0;border-radius:0;box-shadow:none;background:url("assets/btn-cancel.webp") center/100% 100% no-repeat;font:800 clamp(13px,2.6vw,18px)/1 Manrope,sans-serif;color:#fff3dc;-webkit-text-stroke:3px var(--ink);paint-order:stroke fill;cursor:pointer}
-#lzBuy .lz-btns #lzBuyYes{aspect-ratio:600/236;background-image:url("assets/btn-ok.webp")}
-#lzBuy .lz-btns button:hover{transform:scale(1.04)}
-#lzBuy .lz-btns button:focus-visible{outline:3px solid #f2c14e;outline-offset:2px}
+/* the autoplay buttons wear the same painted buttons as the buy dialog: the shell gold is off in HODL (--lz-action-bg), and "Start autoplay" came out dark on dark (Lidor, 2026-12-05) */
+#lzBuy .lz-btns,#lzAutoPanel .lz-btns{display:flex;gap:4%;justify-content:center;width:100%}
+#lzBuy .lz-btns button,#lzAutoPanel .lz-btns button{flex:0 1 42%;aspect-ratio:600/201;min-height:0;padding:0;border:0;border-radius:0;box-shadow:none;background:url("assets/btn-cancel.webp") center/100% 100% no-repeat;font:800 clamp(13px,2.6vw,18px)/1 Manrope,sans-serif;color:#fff3dc;-webkit-text-stroke:3px var(--ink);paint-order:stroke fill;cursor:pointer}
+#lzBuy .lz-btns #lzBuyYes,#lzAutoPanel .lz-btns #lzApStart{aspect-ratio:600/236;background-image:url("assets/btn-ok.webp")}
+#lzAutoPanel .lz-btns button{font-size:clamp(12px,1.7vw,15px);-webkit-text-stroke-width:2.5px}
+#lzBuy .lz-btns button:hover,#lzAutoPanel .lz-btns button:hover{transform:scale(1.04)}
+#lzBuy .lz-btns button:focus-visible,#lzAutoPanel .lz-btns button:focus-visible{outline:3px solid #f2c14e;outline-offset:2px}
 
 /* ---------- The intro: one painted picture (the squirrel, the logo, the forest) and the PLAY plank ---------- */
 .lz-intro.hx-intro{background:url("assets/logo.webp") 50% 3%/auto clamp(90px,24vh,260px) no-repeat,#0b0d16 url("assets/intro.jpg") center/cover no-repeat}
+@media (max-aspect-ratio:1/1){.lz-intro.hx-intro{background:url("assets/logo.webp") 50% 76%/auto clamp(80px,16vh,200px) no-repeat,#2a1240 url("assets/intro-tall.jpg") 50% 0/cover no-repeat}}   /* a phone: the miser close up, the logo low on the calm purple like a Stake tile, so it never covers his face (Lidor, 2026-12-05) */
 .hx-intro .lz-intro-in{width:100%;height:100%;max-width:none;justify-content:flex-end;gap:10px;padding:0 16px 6vh;box-sizing:border-box}
 .hx-intro :is(.lz-intro-logo,.lz-intro-tag,.lz-intro-load,.lz-studio){display:none!important}
 .hx-intro .lz-intro-play{width:clamp(180px,26vw,320px);height:auto;aspect-ratio:600/236;min-width:0;padding:0;border:0;border-radius:0;box-shadow:none;background:url("assets/btn-ok.webp") center/100% 100% no-repeat;font:800 clamp(16px,3.2vh,26px)/1 Manrope,sans-serif;letter-spacing:.08em;color:#fff3dc;-webkit-text-stroke:4px var(--ink);paint-order:stroke fill;cursor:pointer}
 .hx-intro .lz-intro-play:not(:disabled){animation:hxPulse 1.5s ease-in-out infinite}
 .hx-intro .lz-intro-play:disabled{opacity:.7;cursor:default}
+/* the shell focuses PLAY when it is ready, so Chrome drew its gold focus frame round the plank for everyone (Lidor, 2026-12-05:
+ * "הריבוע המכוער"). PLAY is the only thing on this screen and it pulses, so it needs no frame */
+.hx-intro .lz-intro-play:focus-visible{outline:none}
 .hx-intro .lz-intro-fine{margin:0;font:700 clamp(12px,2.4vh,16px) Manrope,sans-serif;color:#fff3dc;-webkit-text-stroke:3px var(--ink);paint-order:stroke fill}
 .hx-intro .lz-intro-err{color:#fff3dc;background:#1c120b;padding:8px 14px;border-radius:10px}
 
@@ -211,23 +220,81 @@ body{background:#0b0d16}
 /* the moon's x5 and x10 are one digit wider than x3 */
 .hx-mx[style*="--mk:2"]{--gh:clamp(24px,7vh,80px)}
 
-/* ---------- The bet bar, HODL only (Lidor, 2026-12-04: "רק ב-HODL") ----------
- * An exception to the shared bar rule (accent only), for this game alone: the bar is compact in the middle,
- * glossy like glass (a light top half and a thin light edge) and leaves a soft reflection on the snow below it. */
-.lzb[data-size="desk"] .lzb-body{max-width:min(860px,100%);margin:0 auto}
-.lzb[data-size="desk"]{padding-bottom:calc(30px + env(safe-area-inset-bottom,0px))}
-.lzb[data-size="port"]{padding-bottom:calc(22px + env(safe-area-inset-bottom,0px))}
-/* only the lowest row reflects: buttons above another box would show through it */
-.lzb[data-size="desk"] :is(.lzb-box,.lzb-turbo,.lzb-spin),.lzb[data-size="port"] .lzb-main,.lzb .lzb-row .lzb-box{-webkit-box-reflect:below 3px linear-gradient(transparent 45%,rgba(0,0,0,.42))}
-.lzb .lzb-box{
-  background:linear-gradient(180deg,rgba(255,255,255,.34) 0%,rgba(255,255,255,.1) 48%,rgba(255,255,255,0) 51%),
-             linear-gradient(180deg,rgba(34,24,44,.84),rgba(9,7,14,.9));
-  border:1px solid rgba(255,255,255,.16);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 6px rgba(255,214,150,.06),0 12px 26px -10px rgba(0,0,0,.75)}
-.lzb .lzb-turbo,.lzb .lzb-spin{
-  background:radial-gradient(ellipse 72% 44% at 50% 16%,rgba(255,255,255,.5),rgba(255,255,255,0) 72%),
-             radial-gradient(circle at 50% 70%,rgba(46,32,58,.95),rgba(8,6,12,.95) 70%)!important}
-@media (hover:hover){ .lzb .lzb-spin:hover{background:radial-gradient(ellipse 72% 44% at 50% 16%,rgba(255,255,255,.48),rgba(255,255,255,0) 72%),radial-gradient(circle at 50% 70%,rgba(60,42,74,.95),rgba(12,9,18,.95) 70%)!important} }
+/* ---------- The bet bar, HODL only: painted in the game's world ----------
+ * Stake review 2026-12-05: "Bet bar looks inconsistent with the game's theme". The whole screen was painted with a bar in it
+ * (art/bar/b1-screen-mockup.png), then the bar's parts from that picture on one sheet (art/bar/b2-parts.png), cut by
+ * tools/cut-bar.mjs into assets/bar-*.webp: a carved log frame with snow, plum plaques with gold rims, wooden round buttons
+ * and gold icons. The shared bar keeps its layout and behaviour; here it only wears these pictures.
+ * --k: css px per painted px of the frame, so that its channel (166 painted px, gold rims included) holds a box of --b. */
+.lzb{--lzb-text:#fff3dc;--hx-lbl:#f5cf78;--k:calc((var(--b) + 12px) / 166)}
+.lzb svg{display:none}                                   /* every icon is a painted picture */
+.lzb button:focus-visible{outline:none}
+.lzb-lbl{color:var(--hx-lbl)}
+.lzb :is(.lzb-lbl,.lzb-num,.lzb-auto-n){text-shadow:0 1px 2px rgba(20,8,4,.75)}
+
+/* plaques: the square one as a 9-slice (its corners stay round at any size) */
+.lzb .lzb-box,.lzb .lzb-pop,.lzb .lzb-note{background:none!important;border:0 solid transparent;box-shadow:none;border-radius:0;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  border-image:url("assets/bar-plaque-sq.webp") 70 fill / calc(var(--b) * .34) stretch}
+.lzb .lzb-pop,.lzb .lzb-note{border-image-width:18px;padding:12px}
+/* the main box: a round menu button, then the long plaque */
+.lzb .lzb-main{border-image:none;position:relative;z-index:0;padding-left:0}
+.lzb .lzb-main::before{content:"";position:absolute;z-index:-1;top:0;bottom:0;right:0;left:calc(var(--b) + 6px);
+  border:0 solid transparent;border-image:url("assets/bar-plaque.webp") 72 90 fill / calc(var(--b) * .32) calc(var(--b) * .4) stretch}
+.lzb .lzb-main>.lzb-v:first-of-type{margin-left:calc(var(--b) * .3 + 6px)}
+
+/* round wooden buttons with a gold icon */
+.lzb .lzb-turbo,.lzb .lzb-menu-b,.lzb .lzb-auto{width:var(--b);height:var(--b);border:0!important;border-image:none;box-shadow:none;border-radius:50%!important;
+  background:url("assets/bar-btn.webp") 50% 50%/100% 100% no-repeat!important}
+.lzb .lzb-turbo.on::after{filter:brightness(1.4)}
+.lzb .lzb-turbo.on,.lzb .lzb-auto.on{background:url("assets/bar-btn-on.webp") 50% 50%/107% 108% no-repeat!important;box-shadow:none}
+.lzb .lzb-turbo::after,.lzb .lzb-menu-b::after,.lzb .lzb-auto-i{content:"";display:block;width:52%;height:52%;background:50% 50%/contain no-repeat}
+.lzb .lzb-turbo::after{background-image:url("assets/bar-i-turbo.webp")}
+.lzb .lzb-menu-b::after{width:46%;background-image:url("assets/bar-i-menu.webp")}
+.lzb .lzb-auto-i{width:50%;height:50%;background-image:url("assets/bar-i-auto.webp")}
+.lzb .lzb-menu-b[aria-expanded="true"]{filter:brightness(1.15)}
+@media (hover:hover){ .lzb :is(.lzb-turbo,.lzb-menu-b,.lzb-auto,.lzb-spin,.lzb-row1 .lzb-arrow):hover{filter:brightness(1.12)} }
+
+/* spin: the big carved ring (its snow rises above the button), the gold arrow turns once per round */
+.lzb .lzb-spin,.lzb .lzb-spin:hover{background:none!important;border:0!important;box-shadow:none}
+.lzb .lzb-spin::before{content:"";position:absolute;z-index:-1;left:0;right:0;bottom:0;height:107%;
+  background:url("assets/bar-spin.webp") 50% 100%/100% auto no-repeat}
+.lzb .lzb-spin-i{width:44%;height:44%;background:url("assets/bar-i-spin.webp") 50% 50%/contain no-repeat}
+
+/* amount arrows and the caret */
+.lzb .lzb-arrow{background:50% 50%/auto 46% no-repeat}
+.lzb .lzb-arrow[data-k="plus"]{background-image:url("assets/bar-i-up.webp")}
+.lzb .lzb-arrow[data-k="minus"]{background-image:url("assets/bar-i-down.webp")}
+@media (hover:hover){ .lzb .lzb-arrows .lzb-arrow:hover{background-color:transparent;filter:brightness(1.2)} }
+/* phone: the arrows are small plaques; a plaque is painted over the background, so the icon goes on top of it */
+.lzb .lzb-row1 .lzb-arrow::after{content:"";display:block;width:44%;height:34%;background:50% 50%/contain no-repeat}
+.lzb .lzb-row1 .lzb-arrow[data-k="plus"]::after{background-image:url("assets/bar-i-up.webp")}
+.lzb .lzb-row1 .lzb-arrow[data-k="minus"]::after{background-image:url("assets/bar-i-down.webp")}
+.lzb .lzb-caret{background:url("assets/bar-i-down.webp") 50% 50%/contain no-repeat;opacity:.9}
+@media (hover:hover){ .lzb .lzb-amt:hover{background:none!important;filter:brightness(1.12)} }
+
+/* desktop: the log frame round the row of buttons, its channel centred on the row (the channel's middle is 213 painted px
+ * from the top). The ends stay as painted, the middle stretches to the row (880 css px is close to the painted proportions).
+ * Not on phones: at their width the middle would be squeezed to a quarter, acorn and snow included. */
+.lzb .lzb-body{position:relative;z-index:0}
+.lzb[data-size="desk"] .lzb-body::before{content:"";position:absolute;z-index:-1;
+  top:calc(var(--s) / 2 - 213 * var(--k));bottom:calc(var(--s) / 2 - 143 * var(--k));left:calc(-1 * var(--fo));right:calc(-1 * var(--fo));
+  border:0 solid transparent;
+  border-image:url("assets/bar-frame.webp") 156 262 80 262 fill / calc(156 * var(--k)) calc(262 * var(--k)) calc(80 * var(--k)) calc(262 * var(--k)) stretch}
+/* small desktop windows (800x450 and up) get smaller buttons, so the frame's leaves leave the plaques their room */
+.lzb[data-size="desk"]{--b:clamp(40px,7.5vh,54px)!important;--s:clamp(66px,12.5vh,90px)!important;--fo:calc(216 * var(--k));
+  padding-top:calc(213 * var(--k) - var(--s) / 2 + 6px);padding-bottom:calc(143 * var(--k) - var(--s) / 2 + 14px + env(safe-area-inset-bottom,0px))}
+.lzb[data-size="desk"] .lzb-body{max-width:min(880px,100% - 2 * var(--fo));margin:0 auto}
+.lzb-go .lzb-auto{width:var(--b);padding:0}
+.lzb-go .lzb-spin{margin-left:var(--gap)}
+/* phone upright: the board comes first (Lidor, 2026-12-05: "המקשים של בר ההימור ממש גדולים מידי ביחס ללוח").
+ * The buttons follow the screen's height, so a short window gives the room to the board, not to the bar.
+ * The shared bar sets --b and --s inline, so they are overridden with !important. */
+.lzb[data-size="port"]{--b:clamp(40px,5.6vh,48px)!important;--s:clamp(60px,9vh,78px)!important;
+  padding-top:clamp(8px,1.6vh,14px);padding-bottom:calc(clamp(6px,1.8vh,16px) + env(safe-area-inset-bottom,0px))}
+.lzb[data-size="port"] .lzb-body{gap:clamp(4px,.9vh,8px)}
+.lzb[data-size="port"] .lzb-lbl{font-size:10px}
+.lzb[data-size="port"] .lzb-num{font-size:clamp(13px,4cqw,16px)}
 
 /* ---------- BUY BONUS (Lidor, 2026-12-04: as in Anvil Heart) ----------
  * One round button: the painted hollow with the words in it. It opens the painted panel with the three signs. */
@@ -241,9 +308,10 @@ body{background:#0b0d16}
 .hx-buybtn:disabled{opacity:.5;cursor:default}
 .hx-buybtn:focus-visible{outline:3px solid #f2c14e;outline-offset:2px;border-radius:50%}
 .hx.hw-on .hx-buybtn{filter:brightness(.3) saturate(.6) blur(2px)}
-.hx-buymenu{position:absolute;z-index:30;left:50%;top:46%;transform:translate(-50%,-50%);width:min(97%,calc(72vh * 1200 / 553),1400px);aspect-ratio:1200/553;box-sizing:border-box;padding:3.6% 6% 4%;
+.hx-buymenu{position:absolute;z-index:30;left:50%;top:46%;transform:translate(-50%,-50%);width:min(86%,calc(60vh * 1200 / 553),1160px);aspect-ratio:1200/553;box-sizing:border-box;padding:3.6% 6% 4%;
   display:flex;align-items:center;justify-content:center;gap:2.5%;background:url("assets/panel.webp") center/100% 100% no-repeat;animation:hxMenuIn .2s cubic-bezier(.2,.8,.2,1)}
 .hx-buymenu[hidden]{display:none!important}
+@media (max-aspect-ratio:1/1){.hx-buymenu{width:min(97%,calc(72vh * 1200 / 553),1400px)}}   /* a little smaller on a desktop only (Lidor, 2026-12-05): on a phone it is small already */
 .hx-app .hx-buymenu .lz-feat.hx-buy{position:relative;flex:none;height:100%;width:auto;aspect-ratio:498/700}
 .hx-buyx{position:absolute;right:3.5%;top:4%;width:44px;height:44px;padding:0;border:0;background:none;cursor:pointer;font:800 30px/1 Manrope,sans-serif;color:#fff3dc;-webkit-text-stroke:4px var(--ink);paint-order:stroke fill}
 @keyframes hxMenuIn{from{opacity:0;transform:translate(-50%,-50%) scale(.94)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
