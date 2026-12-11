@@ -49,6 +49,18 @@
   // QA only: ?lzspeed=N shortens every wait. Ignored anywhere but local files and test hosts.
   const HACK = isTestHost ? Math.max(1, Number(qp('lzspeed')) || 1) : 1;
 
+  /* ---------- THEIA studio sting ("The Gaze", approved by Lidor 2026-12-05) ----------
+   * theia-sting.js sits next to this file (build.mjs copies it). It starts loading now, and boot() plays it over the
+   * loading screen while the game loads underneath. A game without the file simply starts without the sting.
+   * Skipped with ?lzspeed>1 (QA), ?lzsting=0, reduced motion and automated browsers; ?lzsting=1 forces it. */
+  const STING = HACK > 1 && qp('lzsting') !== '1' ? null : new Promise(res => {
+    const me = document.currentScript, s = document.createElement('script');
+    s.src = me && me.src ? new URL('theia-sting.js', me.src).href : 'theia-sting.js';
+    s.onload = () => res(window.TheiaSting || null); s.onerror = () => res(null);
+    setTimeout(() => res(null), 4000);
+    (document.head || document.documentElement).append(s);
+  });
+
   /* ---------- Currency display (Engine table) ---------- */
   const CUR = {
     USD: ['$', 2], CAD: ['CA$', 2], JPY: ['¥', 0], EUR: ['€', 2], RUB: ['₽', 2], CNY: ['CN¥', 2], PHP: ['₱', 2], INR: ['₹', 2],
@@ -100,6 +112,10 @@
     baseMode: null, costs: {}, resume: null, lastOutcome: null
   };
   let G = null;                                // the game config passed to boot()
+  // Shell generation. shell: 2 (production standard 1.1, 2026-11-26) = the shell gives mechanism only: no browser
+  // <select> for the amount, no 3 intro cards, no BIG/MEGA/EPIC banner. The elements stay in the DOM, hidden, as hooks
+  // for the game's own picker, intro and celebration. A game without `shell` keeps the old defaults until it moves.
+  const std = () => !!G && (G.shell || 1) >= 2;
   const speed = () => (S.fast ? 0.45 : 1) / HACK;
   const sleep = ms => new Promise(r => setTimeout(r, Math.max(0, Math.round(ms * speed()))));
   const modeOf = name => G.modes.find(m => m.name === String(name || '').toLowerCase());
@@ -237,17 +253,19 @@
   function buildShell() {
     const feats = G.modes.filter(m => m.kind === 'feature'), bases = G.modes.filter(m => m.kind !== 'feature');
     document.body.append(
-      h('div', { class: 'lz-intro' + (G.introCards && G.introCards.length ? ' has-cards' : ''), id: 'lzIntro' },
+      h('div', { class: 'lz-intro' + (!std() && G.introCards && G.introCards.length ? ' has-cards' : ''), id: 'lzIntro' },
         h('div', { class: 'lz-intro-in' },
           h('div', { class: 'lz-intro-logo', html: G.logo || '' }),
           h('p', { class: 'lz-intro-tag', id: 'lzIntroTag', text: G.tagline || '' }),
-          // Optional feature preview: introCards: [{ art: '<svg…>', title, text }] (2 or 3 cards)
-          G.introCards && G.introCards.length ? h('div', { class: 'lz-intro-cards', id: 'lzIntroCards' }, G.introCards.slice(0, 3).map(c => h('div', { class: 'lz-intro-card' }, h('div', { class: 'lz-ic-art', html: c.art || '' }), h('b', { text: c.title || '' }), h('span', { text: c.text || '' })))) : null,
+          // shell 2: an empty, hidden box where the game builds its own intro (its features come from G.introCards).
+          // Older games: the optional feature preview, introCards: [{ art: '<svg…>', title, text }] (2 or 3 cards).
+          std() ? h('div', { class: 'lz-intro-cards', id: 'lzIntroCards', hidden: true })
+            : G.introCards && G.introCards.length ? h('div', { class: 'lz-intro-cards', id: 'lzIntroCards' }, G.introCards.slice(0, 3).map(c => h('div', { class: 'lz-intro-card' }, h('div', { class: 'lz-ic-art', html: c.art || '' }), h('b', { text: c.title || '' }), h('span', { text: c.text || '' })))) : null,
           h('div', { class: 'lz-intro-load', 'aria-hidden': 'true' }, h('i', { id: 'lzIntroBar' })),
           h('p', { class: 'lz-intro-err', id: 'lzIntroErr', hidden: true }),
           h('button', { class: 'lz-intro-play', id: 'lzIntroPlay', type: 'button', disabled: true, text: 'Loading' }),
           h('p', { class: 'lz-intro-fine', id: 'lzIntroFine', text: 'Best with sound on' })),
-        h('div', { class: 'lz-studio', 'aria-hidden': 'true', html: '<b>LZ</b> STUDIO' })),
+        h('div', { class: 'lz-studio', 'aria-hidden': 'true', html: '<b>THEIA</b> STUDIO'})),
       h('div', { class: 'lz-app', id: 'lzApp', 'data-layout': G.layout || 'side', 'data-game': G.id },
         h('header', { class: 'lz-top' },
           h('div', { class: 'lz-brand', html: G.logo || '' }),
@@ -271,7 +289,9 @@
             h('span', { class: 'lz-lbl', text: 'Play amount' }),
             h('div', { class: 'lz-stepper' },
               h('button', { type: 'button', id: 'lzMinus', 'aria-label': 'Lower play amount', text: '−' }),
-              h('div', { class: 'lz-amount' }, h('b', { id: 'lzAmt', text: '–' }), h('select', { id: 'lzAmtSel', 'aria-label': 'Play amount' })),
+              // shell 2: the <select> only holds the amounts (hidden, never opened): the game's own picker reads its
+              // options and sets its value + a 'change' event. Older games: a transparent select over the amount.
+              h('div', { class: 'lz-amount' }, h('b', { id: 'lzAmt', text: '–' }), h('select', { id: 'lzAmtSel', 'aria-label': 'Play amount', hidden: std(), tabindex: std() ? '-1' : null, 'aria-hidden': std() ? 'true' : null })),
               h('button', { type: 'button', id: 'lzPlus', 'aria-label': 'Raise play amount', text: '+' }))),
           h('div', { class: 'lz-quick', id: 'lzQuick' },
             h('button', { type: 'button', id: 'lzMin', text: 'MIN' }),
@@ -518,7 +538,8 @@
     catch (e) { if (isTestHost) console.error('playback failed', e); if (G.reset) try { G.reset(); } catch (e2) { /* keep going */ } }
     setWin(winUnits, true);
     // No fanfare for a round that returns less than it was played for (a feature mode costs more than 1x).
-    if (G.celebrate !== false && winX >= cost) await bigWin(winUnits, winX, ctx.capped);
+    // shell 2: the banner is off unless the game asks for it (celebrate: true); older games: on unless celebrate: false
+    if ((std() ? G.celebrate === true : G.celebrate !== false) && winX >= cost) await bigWin(winUnits, winX, ctx.capped);
     return { winX, winUnits, feature: !!(out && out.feature) };
   }
   async function finishRound(round, t0, mode) {
@@ -749,6 +770,13 @@
     G.modes = G.modes.map(m => ({ kind: 'base', cost: 1, ...m, name: m.name.toLowerCase() }));
     document.title = G.title;
     buildShell();
+    let loaded; const stingHold = new Promise(r => { loaded = r; });   // the eye opens once the game has loaded
+    if (STING) {
+      // an opaque cover until the sting file has loaded, so the loading screen never flashes first
+      const cover = h('div', { 'aria-hidden': 'true', style: 'position:fixed;inset:0;z-index:2147483000;background:#09090b' });
+      document.body.append(cover);
+      STING.then(st => { if (st) st.play({ under: $('lzIntro'), hold: stingHold }); cover.remove(); });
+    }
     bind();
     const firstBase = G.modes.find(m => m.kind !== 'feature');
     setBaseMode(firstBase.name, true);
@@ -761,6 +789,7 @@
     if (G.onMode) G.onMode(S.baseMode);
     $('lzApp').inert = true;
     const [, err] = await Promise.all([preload(), connect().then(() => null, e => e)]);
+    loaded();
     $('lzIntroBar').style.transform = 'scaleX(1)';
     if (err) {
       fatal(P.replay ? 'This replay could not be loaded.' : errText(err.code === 'NETWORK' || err.status === 0 ? { code: 'NETWORK' } : err));

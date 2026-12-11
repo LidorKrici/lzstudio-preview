@@ -1,11 +1,13 @@
 /* Slingbug skin: meadow palette from art/סגנון.md (world moss, poppy red, amber, firefly gold for wins).
  * The bet bar itself is redesigned after Lidor picks one of 3 mock-ups (תוכנית-פרוסה.md, step 5); for now the shell's bar in these colours. */
+/* v6: the display font of the painted captions (Lilita One, OFL, fonts/lilita-one-OFL.txt): the alternative named in art/סגנון.md */
+@font-face{font-family:"Lilita One";src:url("fonts/lilita-one.ttf") format("truetype");font-weight:400;font-display:swap}
 @font-face{font-family:"Fredoka";src:url("fonts/fredoka.woff2") format("woff2");font-weight:300 700;font-display:swap}
 :root{
   --lz-bg:#2f3d24; --lz-panel:rgba(47,61,36,.88); --lz-panel-solid:#3a4b2c; --lz-line:rgba(242,165,49,.28);
   --lz-text:#fdf6e3; --lz-muted:#c9d2b4; --lz-accent:#e8452c; --lz-accent-ink:#fff7ea; --lz-accent2:#f2a531;
   --lz-good:#ffe066; --lz-bad:#e8452c; --lz-radius:18px;
-  --lz-font-display:"Fredoka",system-ui,sans-serif; --lz-font-body:"Fredoka",system-ui,sans-serif;
+  --lz-font-display:"Lilita One","Fredoka",system-ui,sans-serif; --lz-font-body:"Fredoka",system-ui,sans-serif;
 }
 body{background:#a9c7e6}
 #lzStage{position:relative;overflow:hidden}
@@ -23,3 +25,16 @@ body{background:#a9c7e6}
 .sb-celebrate.on{display:block;position:fixed;inset:0;pointer-events:none;background:transparent}
 /* no flash of the shell bar before the intro (review 11.5): shown once the game has dressed it */
 body:not(.sb-ready) .lz-app { visibility: hidden; }
+
+/* v6: the rules and the windows in the game's own hand (Stake lists a plain info screen among the reasons for a low score):
+   leaf-green sheets with an amber edge, headings in the display font, the meadow's things drawn next to their names */
+.lz-sheet{background:#2b4a17;border:2px solid #c9872b;border-radius:18px;box-shadow:none}
+.lz-sheet h2{font-family:"Lilita One","Fredoka",sans-serif;font-weight:400;font-size:24px;letter-spacing:.02em;color:#fff8e0;-webkit-text-stroke:4px #1f3a0d;paint-order:stroke fill}
+.lz-sheet h3{font-family:"Lilita One","Fredoka",sans-serif;font-weight:400;font-size:17px;letter-spacing:.04em;color:#ffd45e;-webkit-text-stroke:3px #1f3a0d;paint-order:stroke fill;margin-top:20px}
+.lz-sheet p,.lz-sheet li{font-size:14px;color:#f4f7e4}
+.lz-sheet table{font-size:14px}
+.lz-sheet th,.lz-sheet td{border-bottom:1px solid rgba(201,135,43,.35)}
+.lz-sheet td img{width:34px;height:34px;object-fit:contain;margin-right:10px}
+.lz-sheet td:first-child{font-weight:600;color:#fff8e0;white-space:nowrap}
+.lz-rules .lz-facts{background:rgba(20,36,9,.55);border:1px solid rgba(201,135,43,.45)}
+@media (max-height:430px){ .lz-sheet h2{font-size:17px} .lz-sheet h3{font-size:14px;margin-top:10px} .lz-sheet td img{width:24px;height:24px} }

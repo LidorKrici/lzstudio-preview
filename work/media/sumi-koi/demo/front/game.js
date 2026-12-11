@@ -139,7 +139,7 @@
     $.bigKoi.muted = true; $.bigKoi.defaultMuted = true;
     $.fbar = h('div', { class: 'sk-fbar', hidden: true, 'aria-live': 'polite' },
       h('span', { class: 'sk-fbcell' }, $.fbLabel = h('b', { text: 'KOI FEVER' }), $.fbM = h('span', { class: 'sk-fbv' })),
-      h('span', { class: 'sk-fbcell' }, $.fbIco = h('img', { src: 'assets/drops/gold.webp', alt: 'Left' }), $.fbN = h('span', { class: 'sk-fbv' })),
+      h('span', { class: 'sk-fbcell' }, $.fbIco = h('img', { src: 'assets/drops/ball-gold.webp', alt: 'Left' }), $.fbN = h('span', { class: 'sk-fbv' })),
       h('span', { class: 'sk-fbcell' }, h('b', { text: 'WIN' }), $.fbW = h('span', { class: 'sk-fbv' })));
     $.dragonB = h('div', { class: 'sk-dragonb', 'aria-hidden': 'true' }, h('img', { src: 'assets/spring/dragon-sleep.webp', alt: '' }), h('i', { class: 'sk-dreye' }));
     $.evb = h('div', { class: 'sk-evb', hidden: true, 'aria-live': 'polite' }, $.evbW = h('b'), $.evbS = h('span'));
@@ -161,7 +161,7 @@
     // one painted drop and its count in brushed numerals (no row of little circles)
     const key = (gold ? 'g' : 'i') + left;
     if ($.drops.dataset.k === key) return; $.drops.dataset.k = key;
-    $.dropsRow.innerHTML = '<img src="assets/drops/' + (gold ? 'gold' : 'ink') + '.webp" alt="">';
+    $.dropsRow.innerHTML = '<img src="assets/drops/ball-' + (gold ? 'gold' : 'ink') + '.webp" alt="">';
     setDigits($.dropsN, 'x' + Math.max(0, left), gold ? 'gold' : 'ink');
     $.drops.classList.toggle('gold', !!gold); $.drops.classList.toggle('empty', left <= 0);
     $.drops.classList.remove('tick'); void $.drops.offsetWidth; $.drops.classList.add('tick');
@@ -173,7 +173,7 @@
     const from = SK.rect({ cup: k }), w = document.getElementById('lzWin'); if (!from || !w) return;
     const st = stageEl.getBoundingClientRect(), to = w.getBoundingClientRect(), n = Math.min(6, 1 + tier);
     for (let i = 0; i < n; i++) {
-      const im = api.h('img', { class: 'sk-fly', src: tier >= 4 ? 'assets/drops/gold.webp' : 'assets/drops/ink.webp', alt: '' });
+      const im = api.h('img', { class: 'sk-fly', src: tier >= 4 ? 'assets/drops/ball-gold.webp' : 'assets/drops/ball-ink.webp', alt: '' });
       const x0 = st.left + from.x + rand(-8, 8), y0 = st.top + from.y, x1 = to.left + to.width / 2, y1 = to.top + to.height / 2;
       Object.assign(im.style, { left: x0 + 'px', top: y0 + 'px' });
       im.style.setProperty('--dx', (x1 - x0).toFixed(0) + 'px'); im.style.setProperty('--dy', (y1 - y0).toFixed(0) + 'px'); im.style.setProperty('--d', (i * 0.06).toFixed(2) + 's');
@@ -365,6 +365,21 @@
     }
     app.classList.add('sk-bar');
     amountPicker(); hurryButton();
+    // the balance and the win are always shown whole: on a narrow plaque the number gets smaller, never cut off
+    for (const id of ['lzBalance', 'lzWin']) {
+      const el = g(id); if (!el) continue;
+      let q = 0;
+      const fitVal = () => {
+        q = 0; el.style.removeProperty('font-size');
+        let fs = parseFloat(getComputedStyle(el).fontSize), n = 0;
+        while (el.scrollWidth > el.clientWidth + 1 && fs > 9 && n++ < 16) { fs -= 1; el.style.setProperty('font-size', fs + 'px', 'important'); }
+      };
+      const later = () => { if (!q) q = requestAnimationFrame(fitVal); };
+      new MutationObserver(later).observe(el, { childList: true, characterData: true, subtree: true });
+      window.addEventListener('resize', later);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(later);
+      later();
+    }
     // the action: an enso, a square while playing
     const act = g('lzAction');
     act.insertAdjacentHTML('afterbegin', '<img class="sk-enso" src="assets/enso/ink.webp" alt=""><img class="sk-stop" src="assets/enso/stop.webp" alt="">');
@@ -437,7 +452,7 @@
     const notes = h('ol', { class: 'sk-notes' }, FEATS.map((f, i) => h('li', { style: `--i:${i}` }, h('img', { src: 'assets/' + f.img + '.webp', alt: '' }), h('div', null, h('b', { text: f.title }), h('span', { text: f.text })))));
     sheet.append(h('img', { class: 'sk-introdragon', src: 'assets/spring/dragon-sleep.webp', alt: '' }));
     sheet.append(notes);
-    sheet.append(h('div', { class: 'sk-vol' }, h('b', { text: 'VOLATILITY' }), h('span', { class: 'sk-volbar', 'aria-label': '4 of 5' }, [0, 1, 2, 3, 4].map(i => h('img', { src: 'assets/drops/' + (i < 4 ? 'ink' : 'gold') + '.webp', alt: '', class: i < 4 ? 'on' : '' }))), h('span', { text: 'HIGH' })));
+    sheet.append(h('div', { class: 'sk-vol' }, h('b', { text: 'VOLATILITY' }), h('span', { class: 'sk-volbar', 'aria-label': '4 of 5' }, [0, 1, 2, 3, 4].map(i => h('img', { src: 'assets/drops/ball-' + (i < 4 ? 'ink' : 'gold') + '.webp', alt: '', class: i < 4 ? 'on' : '' }))), h('span', { text: 'HIGH' })));
     const play = document.getElementById('lzIntroPlay');
     const row = h('div', { class: 'sk-playrow' }); row.append(play);
     const keep = h('button', { type: 'button', class: 'sk-keep', 'aria-pressed': String(skipIntro) }, h('i'), h('span', { text: "Don't show again" }));
@@ -643,7 +658,7 @@
   const FX = (() => {
     const IMG = {}, ps = [], rings = [];
     let cv = null, g = null, raf = 0, W = 0, H = 0, Q = 0.75, flash = 0, flashCol = '255,214,120', budget = 420, ema = 0.016;
-    const KEYS = { gold: 'drops/gold', ink: 'drops/ink', sa: 'splash/a', sc: 'splash/c', sf: 'splash/f', koi: 'koi/ink', koig: 'koi/color', enso: 'enso/red', ensoi: 'enso/ink', dragon: 'spring/dragon' };
+    const KEYS = { gold: 'drops/ball-gold', ink: 'drops/ball-ink', sa: 'splash/a', sc: 'splash/c', sf: 'splash/f', koi: 'koi/ink', koig: 'koi/color', enso: 'enso/red', ensoi: 'enso/ink', dragon: 'spring/dragon' };
     function init() {
       if (cv) return;
       cv = document.createElement('canvas'); cv.className = 'sk-fx'; document.body.append(cv); g = cv.getContext('2d');
@@ -789,7 +804,7 @@
   function goldRain(n) {
     return;   // the frenzy canvas throws the gold now (one layer, not dozens of animated pictures)
     for (let k = 0; k < n; k++) {
-      const im = api.h('img', { src: 'assets/drops/gold.webp', alt: '', class: 'sk-rain' });
+      const im = api.h('img', { src: 'assets/drops/ball-gold.webp', alt: '', class: 'sk-rain' });
       im.style.left = rand(2, 98).toFixed(1) + '%'; im.style.setProperty('--d', rand(0, 1.2).toFixed(2) + 's'); im.style.setProperty('--t', rand(1.1, 2).toFixed(2) + 's'); im.style.setProperty('--s', rand(0.5, 1.2).toFixed(2));
       $.big.append(im); setTimeout(() => im.remove(), 3600);
     }
@@ -884,7 +899,7 @@
       }
       await ctx.sleep(1300 / fast); big.remove();
     }
-    $.fbar.hidden = true; $.fbar.classList.remove('spring'); $.fbLabel.textContent = 'KOI FEVER'; $.fbIco.src = 'assets/drops/gold.webp';
+    $.fbar.hidden = true; $.fbar.classList.remove('spring'); $.fbLabel.textContent = 'KOI FEVER'; $.fbIco.src = 'assets/drops/ball-gold.webp';
     SK.Reels.open = 0; SK.Reels.setMarks(0);
   }
   // KOI SPRING, the waterfall (math v2's spring, shown as a game of its own): the seal opens onto a great waterfall; the koi
@@ -951,7 +966,7 @@
     const pearlEls = {};
     for (const p of sp.pearls) {
       const el = api.h('div', { class: 'sk-wfpearl ' + (p.k === 'dragon' ? 'dragon' : p.k === 'x2' ? 'x2' : 'plus'), style: `top:${(RUNG_Y[p.l] * 100).toFixed(1)}%` });
-      el.innerHTML = p.k === 'dragon' ? '<img src="assets/spring/dragon-thumb.webp" alt="">' : '<img src="assets/drops/gold.webp" alt=""><span>' + digitsHtml(p.k === 'x2' ? 'x2' : '+1', 'gold') + '</span>';
+      el.innerHTML = p.k === 'dragon' ? '<img src="assets/spring/dragon-thumb.webp" alt="">' : '<img src="assets/drops/ball-gold.webp" alt=""><span>' + digitsHtml(p.k === 'x2' ? 'x2' : '+1', 'gold') + '</span>';
       $.wfPearls.append(el); pearlEls[p.l] = el;
     }
     const rungEls = [...$.wfRungs.children], livesEls = [...$.wfLives.children];

@@ -1,0 +1,240 @@
+@font-face{font-family:"Outfit";src:url("fonts/outfit.woff2") format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Manrope";src:url("fonts/manrope.woff2") format("woff2");font-weight:200 800;font-display:swap}
+
+/* Snake Oil: a medicine show at dusk. Plum night, wagon red, and gold kept for wins. */
+:root{
+  --lz-bg:#1a0c16; --lz-panel:rgba(34,16,26,.86); --lz-panel-solid:#22101a; --lz-line:rgba(255,214,140,.2);
+  --lz-text:#fff4de; --lz-muted:#c9a98f; --lz-accent:#ffc93c; --lz-accent-ink:#2a1206; --lz-accent2:#b3202a;
+  --lz-good:#ffc93c; --lz-bad:#ff7d6b; --lz-radius:10px;
+  --lz-font-display:"Outfit",sans-serif; --lz-font-body:"Manrope",sans-serif; --lz-action-bg:#b3202a;
+}
+html,body{background:#1a0c16}
+/* the stage fills the window; the shared bar floats over its bottom edge */
+.lz-app.so-app{padding:0;gap:0;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important;grid-template-areas:"stage"!important}
+.so-app .lz-top{display:none}
+.so-app .lz-stage{border:0;border-radius:0;box-shadow:none;background:#1a0c16} /* station:ok: takes a shared shadow off */
+body.lzb-shell .lz-app.so-app{padding-bottom:0!important}
+.so-stage{position:relative;overflow:hidden;background:#1a0c16}
+
+.so-replay{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
+.so-fact{display:flex;flex-direction:column}
+
+/* the bonus button: the show's ticket, beside the wagon */
+.so-bonus-btn{position:absolute;left:1.4vw;top:44%;z-index:3;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 12px 8px;
+  background:#22101a;border:2px solid #ffc93c;border-radius:12px;color:#ffc93c;font:800 13px/1 "Outfit",sans-serif;letter-spacing:.08em;cursor:pointer;
+  transition:transform .15s ease}
+.so-bonus-btn:hover{transform:translateY(-2px)}
+.so-busy .so-bonus-btn{opacity:.55}
+.so-frontrow .so-bonus-btn{border-color:#ff7d6b;color:#ff7d6b}
+.so-ico{display:block;flex:none}
+.so-veil{position:absolute;inset:0;z-index:6;background:rgba(20,6,12,.72);display:grid;place-items:center;padding:12px 12px calc(var(--lzb-strip,0px) + 12px)}
+.so-veil[hidden]{display:none}
+.so-menu{width:min(620px,100%);max-height:100%;overflow:auto;background:#22101a;border:2px solid #ffc93c;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.so-menu-title{font:900 22px/1 "Outfit",sans-serif;letter-spacing:.08em;color:#ffc93c;text-align:center;padding:2px 0 6px}
+.so-row{display:flex;align-items:center;gap:12px;padding:10px 12px;background:#2e1622;border:1px solid rgba(255,201,60,.35);border-radius:12px;cursor:pointer;text-align:left}
+.so-row:hover,.so-row.on{border-color:#ffc93c;background:#3a1b2a}
+.so-row-mid{flex:1;min-width:0}
+.so-row-mid b{display:block;font:800 16px/1.15 "Outfit",sans-serif;letter-spacing:.04em;color:#fff4de}
+.so-row-mid p{margin:4px 0 0;font:500 12.5px/1.35 "Manrope",sans-serif;color:#d9c2ad}
+.so-row-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
+.so-price{font:800 16px/1 "Manrope",sans-serif;color:#ffc93c}
+.so-pips{display:flex;gap:3px}
+.so-pips i{width:8px;height:8px;transform:rotate(45deg);background:#5a3442}
+.so-pips i.f{background:#ffc93c}
+.so-go{padding:7px 14px;border:0;border-radius:8px;background:#b3202a;color:#fff4de;font:800 12px/1 "Outfit",sans-serif;letter-spacing:.08em;cursor:pointer}
+.so-row.on .so-go{background:#ffc93c;color:#2a1206}
+.so-x{align-self:center;margin-top:2px;padding:8px 22px;border:1px solid rgba(255,244,222,.4);border-radius:8px;background:none;color:#fff4de;font:700 12px/1 "Outfit",sans-serif;letter-spacing:.1em;cursor:pointer}
+@media (orientation:portrait){.so-bonus-btn{left:8px;top:8px;padding:7px 9px 6px;font-size:11px}}
+@media (max-height:420px){.so-bonus-btn{top:30%;padding:5px 7px 4px;font-size:10px}.so-row-mid p{display:none}.so-menu{padding:10px;gap:6px}.so-menu-title{font-size:15px;padding:0}}
+
+/* ============ The interface, drawn for this game ============
+ * The shared LZ.Bar keeps the mechanism (wallet, amounts, autoplay, the four layouts). Nothing of its look is left:
+ * every surface below is a part of the game's own kit (assets/ui), in the wagon's wood, gold and enamel. */
+.lzb{--lzb-accent:#ffc93c;--lzb-accent-ink:#2a1206;--lzb-font:"Outfit","Manrope",sans-serif;--lzb-text:#fff4de}
+.lzb .lzb-box{background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border-radius:0}
+/* plaques: the carved ends keep their shape, the plank between them stretches */
+.lzb .lzb-main,.lzb .lzb-amtbox{border-style:solid;border-width:0 calc(var(--b) * .6);border-image:url(assets/ui/plaque.webp) 0 17% fill / 0 calc(var(--b) * .6) stretch;padding:0 2px}
+.lzb .lzb-lbl{font:800 16px/1 "Outfit",sans-serif;letter-spacing:.1em;color:#e9c98a}
+.lzb:is([data-size="land"],[data-size="tiny"],[data-size="port"]) .lzb-lbl{font-size:12px;letter-spacing:.06em}
+.lzb .lzb-num{font-family:"Outfit",sans-serif;font-weight:800;color:#fff4de}
+.lzb .lzb-win.has .lzb-num{color:#ffc93c}
+.lzb .lzb-win.big .lzb-num{text-shadow:none} /* station:ok: takes a shared shadow off */
+.lzb .lzb-menu-b{color:#ffc93c}
+.lzb .lzb-menu-b[aria-expanded="true"]{background:none}
+/* round enamel buttons */
+.lzb .lzb-turbo,.lzb .lzb-auto,.lzb .lzb-row1 .lzb-arrow{background:url(assets/ui/btn.webp) center/contain no-repeat!important;border:0!important;border-radius:50%!important;color:#fff4de}
+.lzb .lzb-turbo,.lzb .lzb-auto,.lzb .lzb-row1 .lzb-arrow{box-shadow:none} /* station:ok: takes the shared bar's shadow off */
+.lzb .lzb-turbo.on,.lzb .lzb-auto.on{color:#ffc93c;filter:brightness(1.22) saturate(1.15)}
+.lzb .lzb-go{gap:10px}
+.lzb .lzb-go .lzb-auto{width:var(--b);padding-right:0}
+.lzb .lzb-go .lzb-spin{margin-left:0}
+.lzb .lzb-turbo svg{width:42%;height:42%}
+.lzb .lzb-auto-i{width:calc(var(--b) * .44);height:calc(var(--b) * .44)}
+/* the spin button: gold ring, red enamel, the arrows are part of the drawing and turn with it */
+.lzb .lzb-spin{background:none!important;border:0!important;box-shadow:none} /* station:ok: takes a shared shadow off */
+.lzb .lzb-spin-i{width:100%;height:100%;background:url(assets/ui/spin.webp) center/contain no-repeat}
+.lzb .lzb-spin-i svg{display:none}
+@media (hover:hover){.lzb .lzb-spin:hover{background:none!important;filter:brightness(1.1)}.lzb .lzb-auto:hover{background:url(assets/ui/btn.webp) center/contain no-repeat!important;filter:brightness(1.12)}}
+/* the menu and the amount picker */
+.lzb .lzb-chip{background:#2e1622!important}
+.lzb .lzb-chip.on{background:#ffc93c!important;color:#2a1206}
+
+/* the bonus button: the show's hanging sign */
+.so-bonus-btn{left:1.2vw;top:40%;width:118px;height:118px;padding:38px 0 0;gap:1px;background:url(assets/ui/sign.webp) center/contain no-repeat;border:0;border-radius:0;color:#fff1cf;font:900 16px/1 "Outfit",sans-serif;letter-spacing:.06em}
+.so-frontrow .so-bonus-btn{border:0;color:#ffe07a}
+/* the menu: the show's poster */
+.so-menu{width:min(640px,100%);overflow:visible;background:none;border-style:solid;border-color:transparent;border-width:104px 46px 62px;border-image:url(assets/ui/panel.webp) 16% 11.5% 11.5% 11% fill / 104px 46px 62px stretch;border-radius:0;padding:16px 2px 20px;gap:7px}
+.so-menu-title{color:#7a1a12;font-size:20px;padding:2px 0 2px}
+.so-row{padding:8px 10px}
+@media (max-height:640px),(max-width:520px){.so-menu{border-width:0;border-image:none;background:#f3e3c0;border:3px solid #b3202a;border-radius:12px;padding:10px;overflow:auto}}
+.so-row{background:#f0deb9;border:1px solid #b08a56;border-radius:8px}
+.so-row:hover,.so-row.on{background:#f7e8c8;border-color:#7a1a12}
+.so-row-mid b{color:#3a1d12}
+.so-row-mid p{color:#5c3a26}
+.so-price{color:#7a1a12}
+.so-pips i{background:#cdb489}
+.so-pips i.f{background:#b3202a}
+.so-go{background:url(assets/ui/go.webp) center/100% 100% no-repeat;border-radius:0;padding:10px 18px;color:#fff4de}
+.so-row.on .so-go{background:url(assets/ui/go.webp) center/100% 100% no-repeat;color:#ffe07a}
+.so-x{border-color:#7a1a12;color:#7a1a12}
+@media (orientation:portrait){.so-bonus-btn{left:4px;top:4px;width:84px;height:84px;padding-top:25px;font-size:12px}.so-bonus-btn .so-ico{transform:scale(.66);margin:-7px 0}}
+@media (orientation:portrait) and (max-width:360px){.so-bonus-btn{width:72px;height:72px;padding-top:20px;font-size:12px;letter-spacing:0}.so-bonus-btn .so-ico{transform:scale(.52);margin:-10px 0}}
+@media (max-height:420px){.so-bonus-btn{top:22%;width:74px;height:74px;padding-top:21px;font-size:12px;letter-spacing:0}.so-bonus-btn .so-ico{transform:scale(.52);margin:-10px 0}}
+
+/* ============ The intro: the show's poster over the town at dusk ============ */
+.lz-intro.so-intro{background:#1a0c16 url(assets/bg-day.webp) center/cover no-repeat;padding:10px}
+.lz-intro.so-intro::before{content:"";position:absolute;inset:0;background:rgba(26,8,18,.55)}
+.so-intro .lz-intro-in{position:relative;width:min(980px,100%);gap:clamp(4px,1.4vh,12px)}
+.so-intro .lz-intro-logo{height:auto}
+.so-intro .lz-intro-logo img{height:clamp(54px,24vh,210px);width:auto;max-width:100%}
+.so-intro .lz-intro-tag{display:none}
+.so-intro .lz-intro-cards{display:flex;align-items:center;justify-content:center;gap:clamp(8px,2vw,28px);width:100%}
+.so-intro-doc{flex:none;width:clamp(120px,22vw,270px);aspect-ratio:1;background:url(assets/ui/medal.webp) center/contain no-repeat;animation:soBob 3.2s ease-in-out infinite}
+@keyframes soBob{0%,100%{transform:translateY(0) rotate(-1.5deg)}50%{transform:translateY(-6px) rotate(1.5deg)}}
+.so-poster{flex:0 1 560px;min-width:0;border-style:solid;border-color:transparent;border-width:74px 38px 50px;border-image:url(assets/ui/panel.webp) 16% 11.5% 11.5% 11% fill / 74px 38px 50px stretch;padding:10px 4px 12px;display:flex;flex-direction:column;gap:7px;text-align:left}
+.so-poster-head{font:900 17px/1 "Outfit",sans-serif;letter-spacing:.16em;color:#7a1a12;text-align:center}
+.so-act{display:flex;align-items:center;gap:10px;padding:6px 8px;background:#f0deb9;border:1px solid #b08a56;border-radius:8px}
+.so-act-t{min-width:0}
+.so-act-t b{display:block;font:800 14.5px/1.15 "Outfit",sans-serif;letter-spacing:.05em;color:#3a1d12}
+.so-act-t span{display:block;margin-top:2px;font:500 12px/1.3 "Manrope",sans-serif;color:#5c3a26}
+.so-poster-foot{display:flex;align-items:center;justify-content:center;gap:8px;font:800 11px/1 "Outfit",sans-serif;letter-spacing:.12em;color:#7a1a12;flex-wrap:wrap}
+.so-poster-foot .so-max{margin-left:10px}
+.so-intro .lz-intro-load{width:min(300px,70%);height:6px;border-radius:3px;background:rgba(255,244,222,.25);overflow:hidden}
+.so-intro .lz-intro-load i{display:block;height:100%;background:#ffc93c}
+.so-intro .lz-intro-play{min-width:190px;padding:14px 34px;border:0;border-radius:0;background:url(assets/ui/go.webp) center/100% 100% no-repeat;color:#fff4de;font:900 18px/1 "Outfit",sans-serif;letter-spacing:.14em;cursor:pointer}
+.so-intro .lz-intro-play{box-shadow:none} /* station:ok: takes the shell's shadow off */
+.so-intro .lz-intro-play:disabled{filter:grayscale(.6) brightness(.8);cursor:default}
+.so-intro .lz-intro-fine{color:#fff4de;opacity:.8;margin:0;font-size:11px}
+.so-skip{display:flex;align-items:center;gap:6px;font:700 10.5px/1 "Outfit",sans-serif;letter-spacing:.12em;color:#fff4de;opacity:.85;cursor:pointer}
+.so-skip input{width:14px;height:14px;accent-color:#ffc93c;margin:0}
+@media (max-width:700px){.so-intro-doc{display:none}.so-poster{border-width:58px 30px 40px;border-image-width:58px 30px 40px}.so-act-t span{font-size:11px}}
+@media (max-height:480px),(orientation:portrait) and (max-height:640px){.so-intro .lz-intro-logo img{height:clamp(40px,26vh,120px)}.so-poster{border-width:0;border-image:none;background:#f3e3c0;border:2px solid #b3202a;border-radius:10px;padding:6px 8px;gap:4px}.so-poster-head,.so-poster-foot{display:none}.so-act{padding:3px 6px}.so-act-t span{display:none}.so-act .so-ico{transform:scale(.6);margin:-8px}.so-intro-doc{width:clamp(70px,26vh,150px)}.so-intro .lz-intro-play{padding:8px 26px;font-size:14px}.so-intro .lz-intro-fine{display:none}}
+@media (max-height:300px){.so-poster{flex-direction:row;flex-wrap:wrap;justify-content:center}.so-act{flex:0 1 auto}.so-act-t b{font-size:10px}.so-intro-doc{display:none}.so-skip{display:none}}
+
+/* ============ Windows: every sheet of the shell is a notice in the show's frame ============ */
+.lz-modal{background:rgba(26,8,18,.72);-webkit-backdrop-filter:none;backdrop-filter:none}
+.lz-sheet{--lz-text:#3a1d12;--lz-muted:#7b5a3c;--lz-line:rgba(96,54,22,.3);--lz-accent2:#9b1c1c;--lz-accent:#b3202a;--lz-accent-ink:#fff4de;--lz-panel-solid:#f3e3c0;
+  color:#3a1d12;background:none;border-radius:0;box-shadow:none;border-style:solid;border-color:transparent; /* station:ok: takes a shared shadow off */
+  border-width:78px 40px 52px;border-image:url(assets/ui/panel.webp) 16% 11.5% 11.5% 11% fill / 78px 40px 52px stretch;padding:10px 22px 12px;
+  scrollbar-width:thin;scrollbar-color:#b08a56 transparent}
+.lz-sheet h2{margin:0 0 10px;font:900 19px/1.15 "Outfit",sans-serif;letter-spacing:.1em;text-transform:uppercase;text-align:center;color:#7a1a12}
+.lz-sheet h3{color:#9b1c1c;font-family:"Outfit",sans-serif;font-weight:900;letter-spacing:.1em}
+.lz-sheet p,.lz-sheet li{color:#3a1d12}
+.lz-sheet .lz-lbl{color:#7b5a3c}
+.lz-confirm{width:min(440px,100%)}
+.lz-rules{width:min(760px,100%)}
+.lz-rules .lz-facts{background:#f0deb9;border:1px solid #b08a56;border-radius:8px}
+.lz-close{top:6px;right:6px;width:38px;height:38px;border:0!important;border-radius:50%!important;background:url(assets/ui/btn.webp) center/contain no-repeat!important;color:#fff4de!important;position:sticky;float:right;margin:-4px -2px 0 8px;z-index:2}
+.lz-btns button{border:2px solid #7a1a12;border-radius:8px;background:#f0deb9;color:#7a1a12;font-family:"Outfit",sans-serif;letter-spacing:.08em;cursor:pointer}
+.lz-btns .lz-go{border:0;border-radius:0;background:url(assets/ui/go.webp) center/100% 100% no-repeat;color:#fff4de}
+.lz-seg{background:#e4cfa3;border:1px solid #b08a56}
+.lz-seg button{color:#5c3a26;cursor:pointer}
+.lz-seg button[aria-pressed="true"]{background:#b3202a;color:#fff4de}
+.lz-check input{accent-color:#b3202a}
+/* the info screen */
+.so-pays{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0}
+.so-pay{display:flex;flex-direction:column;align-items:center;gap:5px;padding:8px 6px;background:#f0deb9;border:1px solid #b08a56;border-radius:8px}
+.so-pay b{font:800 12px/1 "Outfit",sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#3a1d12;text-align:center}
+.so-pay dl{display:grid;grid-template-columns:auto auto;gap:1px 12px;margin:0;font:700 12px/1.35 "Manrope",sans-serif;font-variant-numeric:tabular-nums}
+.so-pay dt{color:#7b5a3c}
+.so-pay dd{margin:0;text-align:right;color:#7a1a12}
+.so-feat{display:flex;align-items:center;gap:10px;padding:8px 10px;margin:6px 0;background:#f0deb9;border:1px solid #b08a56;border-radius:8px}
+.so-feat p{margin:0;flex:1;min-width:0}
+/* a small window: the frame's ornaments would take the room, so the notice is a plain parchment card */
+@media (max-height:640px),(max-width:560px){
+  .lz-sheet{border-width:0;border-image:none;border:3px solid #b3202a;border-radius:12px;background:#f3e3c0;outline:2px solid #e9a921;padding:12px 12px 14px}
+  .lz-close{margin:-6px -6px 0 8px;width:32px;height:32px}
+  .so-pays{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+  .so-pay{padding:5px 3px}
+  .so-pay dl{font-size:10.5px;gap:0 6px}
+  .so-pay b{font-size:9.5px}
+}
+@media (max-width:420px){.so-pays{grid-template-columns:repeat(2,minmax(0,1fr))}.so-feat{flex-wrap:wrap}}
+/* the bar's menu and the amount picker: parchment notes */
+.lzb .lzb-pop,.lzb .lzb-note{background:#f3e3c0;border:3px solid #9b1c1c;border-radius:10px;outline:2px solid #e9a921;color:#3a1d12}
+.lzb .lzb-pop,.lzb .lzb-note{box-shadow:none} /* station:ok: takes the shared bar's shadow off */
+.lzb .lzb-mi{color:#3a1d12!important;font-family:"Outfit",sans-serif!important}
+@media (hover:hover){.lzb .lzb-mi:hover{background:rgba(122,26,18,.1)!important}.lzb .lzb-chip:hover{background:#d8c193!important}}
+.lzb .lzb-sw{background:#d8c193;color:#5c3a26}
+.lzb .lzb-sw.on{background:#b3202a;color:#fff4de}
+.lzb .lzb-hint{color:#7b5a3c}
+.lzb .lzb-chip{background:#e4cfa3!important;color:#3a1d12!important}
+.lzb .lzb-chip.on{background:#b3202a!important;color:#fff4de!important}
+.so-skip input{accent-color:#b3202a}
+
+/* a phone held upright: three numbers share one plaque, so its carved ends are slimmer and the numbers follow its width */
+.lzb[data-size="port"] .lzb-main{border-width:0 calc(var(--b) * .38);border-image-width:0 calc(var(--b) * .38);gap:4px;padding:0 2px}
+.lzb[data-size="port"] .lzb-main>.lzb-bal{flex:1.35 1 0}
+.lzb[data-size="port"] .lzb-num{font-size:clamp(11.5px,4cqw,18px)}
+
+/* the bonus notice is a window of its own: the bar steps aside while it is up */
+.so-menu-open .lzb{visibility:hidden}
+.so-veil{padding:12px}
+@media (max-height:420px){
+  .so-menu{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start}
+  .so-menu-title,.so-x{grid-column:1/-1}
+  .so-x{justify-self:center;padding:5px 18px}
+  .so-row{padding:5px 8px;gap:8px}
+  .so-row .so-ico{transform:scale(.7);margin:-8px}
+  .so-row-mid b{font-size:12px}
+  .so-price{font-size:12px}
+  .so-go{padding:6px 12px;font-size:10px}
+}
+/* low windows: the notices are packed tighter so their buttons stay on the screen */
+@media (max-height:480px){
+  .so-row{padding:5px 10px}
+  .so-row-mid p{font-size:11.5px;margin-top:2px}
+  .so-menu{gap:5px;padding:8px 10px}
+  .so-menu-title{font-size:15px;padding:0}
+  .so-x{padding:5px 18px;margin-top:0}
+}
+@media (max-height:420px){
+  .lz-sheet{padding:8px 12px 10px}
+  .lz-sheet h2{font-size:14px;margin:0 0 4px}
+  .lz-auto{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;width:min(560px,100%);text-align:left}
+  .lz-auto h2,.lz-auto .lz-btns,.lz-auto .lz-sum{grid-column:1/-1}
+  .lz-auto .lz-check{margin:0;align-self:end;font-size:11px}
+  .lz-auto .lz-sum{margin:0}
+  .lz-auto .lz-btns{margin-top:2px}
+}
+@media (max-height:330px){
+  .so-menu{padding:5px 8px;gap:4px}
+  .so-menu-title{font-size:13px}
+  .so-row{padding:3px 6px}
+  .so-x{padding:4px 16px;font-size:10px}
+  .so-pips{display:none}
+}
+
+/* empty markers over the canvas: where the board, Doc and the big-win celebration are (for the studio's checks) */
+.so-mark-celeb{position:absolute;inset:0;pointer-events:none;display:none}
+.so-mark-celeb.on{display:block}
+
+/* while a round plays, the amount arrows step back: dimmed on a wide window, gone on a phone */
+.so-busy .lzb .lzb-arrow{opacity:.3;pointer-events:none}
+.so-busy .lzb[data-size="port"] .lzb-arrow{visibility:hidden}
+/* a phone: every button is at least 44px each way */
+.lzb:is([data-size="port"],[data-size="land"]) .lzb-menu-b{min-width:44px;min-height:44px}
+.lzb:is([data-size="port"],[data-size="land"]) .lzb-amt{min-height:44px;justify-content:center}
+/* the small popout: the strip stays under a fifth of the window */
+.lzb[data-size="tiny"]{padding-top:4px;padding-bottom:4px}
+.lzb .lzb-turbo.on,.lzb .lzb-auto.on{box-shadow:none} /* station:ok: takes the shared bar's glow off */

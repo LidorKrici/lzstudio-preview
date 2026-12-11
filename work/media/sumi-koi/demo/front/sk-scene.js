@@ -174,7 +174,16 @@
     for (const [key, fx] of [['gate/postL', GT.x - GT.hw - 0.5], ['gate/postR', GT.x + GT.hw + 0.5]]) { const p = sprite(key, 0.19, 0.95, { order: 34 }); p.position.set(W2(fx), H2(GT.y + 3.8), 0); S.board.add(p); }
     S.gate = cupPair('gate/cup', W2(GT.x), H2(GT.y + 4.2), 1.0, 36);
     // cups
-    for (let k = 0; k < NB.NP; k++) S.cups.push({ ...cupPair('cups/' + CUP[k], W2(NB.pocketX(k)), H2(137.2), NB.PW / 10 * 0.95, 40), k, pulse: 0 });
+    // the cups by worth: the two gold 34x cups at the ends are the biggest and glow; the cheap middle ones are small
+    for (let k = 0; k < NB.NP; k++) {
+      const c = { ...cupPair('cups/' + CUP[k], W2(NB.pocketX(k)), H2(137.2), NB.PW / 10 * 0.95, 40), k, pulse: 0, sc: CUP_SC[k] };
+      if (k === 0 || k === NB.NP - 1) {
+        c.glow = sprite('fx/glow', c.w * 2.6, c.w * 2.0, { order: 39, color: 0xd9971a, opacity: 0.6 });
+        c.glow.position.set(c.x, c.y - c.h / 2 + c.h * c.sc * 0.5, 0); S.board.add(c.glow);
+      }
+      poseCup(c, c.sc, c.sc); S.cups.push(c);
+    }
+    S.labPop = new Array(NB.NP).fill(0);
     // number strip above the cups
     const lc = document.createElement('canvas'); lc.width = 2048; lc.height = 340; S.labelG = lc.getContext('2d');
     S.tex.labels = new T.CanvasTexture(lc); S.tex.labels.colorSpace = T.SRGBColorSpace; S.tex.labels.anisotropy = 8;
@@ -196,13 +205,20 @@
   function cupPair(key, x, y, w, order) {
     const img = S.img[key], h = w * img.height / img.width;
     const back = sprite(key, w, h, { order }); back.position.set(x, y, 0); S.board.add(back);
-    const FRONT = 0.62;                                   // the lower 62% of the picture is the cup's front wall
+    const FRONT = CUP_FRONT;                              // the lower 62% of the picture is the cup's front wall
     if (!S.tex[key]) S.tex[key] = texOf(img);
     const g = new T.PlaneGeometry(w, h * FRONT), uv = g.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * FRONT);
     const front = new T.Mesh(g, new T.MeshBasicMaterial({ map: S.tex[key], transparent: true, depthTest: false, depthWrite: false }));
     front.renderOrder = 70; front.position.set(x, y - h * (1 - FRONT) / 2, 0); S.board.add(front);
     return { back, front, x, y, w, h, base: { x, y } };
+  }
+  const CUP_FRONT = 0.62, CUP_SC = [1.22, 1.06, 1, 0.88, 0.84, 0.84, 0.84, 0.88, 1, 1.06, 1.22];
+  // scale a cup about the middle of its bottom edge, so it squashes and stretches standing on the rail
+  function poseCup(c, sx, sy) {
+    const bot = c.y - c.h / 2;
+    c.back.scale.set(sx, sy, 1); c.back.position.y = bot + c.h * sy / 2;
+    c.front.scale.set(sx, sy, 1); c.front.position.y = bot + c.h * CUP_FRONT * sy / 2;
   }
 
   /* ---------- the seal's canvas: dome + three reels ---------- */
@@ -232,7 +248,7 @@
           // a painted stamp: the red enso brushed twice, a golden drop set in it
           g.globalAlpha = 1; g.drawImage(S.img['enso/red'], mx - r * 1.3, my - r * 1.3, r * 2.6, r * 2.6);
           g.save(); g.translate(mx, my); g.rotate(1.9); g.drawImage(S.img['enso/red'], -r * 1.05, -r * 1.05, r * 2.1, r * 2.1); g.restore();
-          const dr = S.img['drops/gold']; if (dr) g.drawImage(dr, mx - r * 0.62, my - r * 0.62, r * 1.24, r * 1.24);
+          const dr = S.img['drops/ball-gold']; if (dr) g.drawImage(dr, mx - r * 0.62, my - r * 0.62, r * 1.24, r * 1.24);
         } else {
           g.globalAlpha = this.reach && i === this.marks ? 0.55 + Math.sin(S.t * 9) * 0.25 : 0.28;
           g.drawImage(S.img['enso/ink'], mx - r * 1.1, my - r * 1.1, r * 2.2, r * 2.2);
@@ -274,10 +290,13 @@
       const up = k % 2 === 1, cy = up ? h * 0.27 : h * 0.73;
       const edge = k === 0 || k === 10, room = (edge ? 1.45 : 1.9) * pw;
       let size = h * 0.44; while (Dig.width(txt, set, size) + size * 0.5 > room && size > 20) size -= 4;
+      const pop = S.labPop ? S.labPop[k] : 0; if (pop > 0) size = Math.min(h * 0.54, size * (1 + Math.sin(pop * Math.PI) * 0.42));   // the value of the cup that just caught a drop
       if (up) { g.save(); g.strokeStyle = 'rgba(27,26,24,.35)'; g.lineWidth = 5; g.beginPath(); g.moveTo((k + 0.5) * pw, h * 0.47); g.lineTo((k + 0.5) * pw, h * 1.0); g.stroke(); g.restore(); }
-      const tw = Dig.width(txt, set, size), cx = Math.min(w - tw / 2 - 6, Math.max(tw / 2 + 6, (k + 0.5) * pw));
-      // a pill of paper behind each value: readable over the dividers and the painted pond
-      g.save(); g.fillStyle = set === 'gold' ? 'rgba(27,26,24,0.72)' : 'rgba(242,234,216,0.82)'; const ph = size * 0.92, pw2 = tw + size * 0.5, x0 = cx - pw2 / 2, y0 = cy - ph / 2, rr = ph / 2; g.beginPath(); g.moveTo(x0 + rr, y0); g.arcTo(x0 + pw2, y0, x0 + pw2, y0 + ph, rr); g.arcTo(x0 + pw2, y0 + ph, x0, y0 + ph, rr); g.arcTo(x0, y0 + ph, x0, y0, rr); g.arcTo(x0, y0, x0 + pw2, y0, rr); g.closePath(); g.fill(); g.restore();
+      const tw = Dig.width(txt, set, size), th2 = size * 1.12, tw2 = Math.max(tw + size * 0.72, th2 * 1.9), cx = Math.min(w - tw2 / 2 - 2, Math.max(tw2 / 2 + 2, (k + 0.5) * pw));
+      // a painted tag behind each value, by worth: plain paper, indigo, vermilion, black lacquer with gold (art/prod/tags.png)
+      const tag = S.img['tags/' + (set === 'gold' ? 'gold' : set === 'red' ? 'red' : set === 'indigo' ? 'indigo' : 'paper')];
+      if (tag) g.drawImage(tag, cx - tw2 / 2, cy - th2 / 2, tw2, th2);
+      else { g.save(); g.fillStyle = set === 'gold' ? 'rgba(27,26,24,0.72)' : 'rgba(242,234,216,0.82)'; g.fillRect(cx - tw2 / 2, cy - th2 / 2, tw2, th2); g.restore(); }
       Dig.draw(g, txt, cx, cy, size, set);
     }
     S.tex.labels.needsUpdate = true;
@@ -410,7 +429,8 @@
   let GEO_BALL = null;
   function launch(k, gold, cb) {
     const f = pickFlight(k);
-    if (!GEO_BALL) GEO_BALL = new T.PlaneGeometry(NB.BR / 10 * 2.7, NB.BR / 10 * 2.7);
+    // the drop is a painted teardrop flying to the right (head 70% across the picture): its head sits on the physical drop
+    if (!GEO_BALL) { const hh = NB.BR / 10 * 2.06; GEO_BALL = new T.PlaneGeometry(hh * 2, hh); GEO_BALL.translate(-hh * 2 * 0.2, 0, 0); }
     const key = gold ? 'drops/gold' : 'drops/ink';
     if (!S.tex[key]) S.tex[key] = texOf(S.img[key]);
     const mesh = new T.Mesh(GEO_BALL, new T.MeshBasicMaterial({ map: S.tex[key], transparent: true, depthTest: false, depthWrite: false }));
@@ -432,14 +452,23 @@
         b.t += dt * 60 * S.rate;
         while (b.hi < b.f.hits.length && b.f.hits[b.hi] <= b.t) {
           const p = NB.pins[b.f.hits[b.hi + 1]];
-          if (!p.tip) fx('splash/f', p.x, p.y, 0.55, { life: 0.3, color: b.gold ? 0xc9a24a : 0x1b1a18, opacity: 0.45, grow: 0.8, order: 31 });
+          if (!p.tip) {
+            // the peg lights up gold for a moment and an ink ring ripples out from it
+            const col = b.gold ? 0xc9a24a : S.ink === 'wild' ? 0xc8372d : 0x1b1a18;
+            fx('fx/glow', p.x, p.y, 0.62, { life: 0.32, color: b.gold ? 0xf0c050 : 0xe2ad3c, opacity: 0.9, grow: 0.1, order: 29, rot: 0 });
+            fx('enso/' + (S.ink === 'wild' && !b.gold ? 'red' : 'ink'), p.x, p.y, 0.4, { life: 0.5, color: b.gold ? 0xc9a24a : 0xffffff, opacity: 0.6, grow: 1.5, order: 31 });
+            fx('splash/f', p.x, p.y, 0.5, { life: 0.3, color: col, opacity: 0.4, grow: 0.8, order: 31 });
+          }
           b.cb.pin && b.cb.pin(p);
           b.hi += 2;
         }
         const fi = Math.min(n - 1, b.t), i0 = Math.floor(fi), i1 = Math.min(n - 1, i0 + 1), fr = fi - i0;
         const x = lerp(xy[i0 * 2], xy[i1 * 2], fr), y = lerp(xy[i0 * 2 + 1], xy[i1 * 2 + 1], fr);
         const vx = x - b.px, vy = y - b.py, v = Math.hypot(vx, vy);
-        if (v > 0.05) inkLine(b.px, b.py, x, y, b.gold, b.gold ? 3.2 : 2.4);
+        if (v > 0.05) inkLine(b.px, b.py, x, y, b.gold, b.gold ? 4.4 : 3.4);
+        // a short tail of ink beads behind the drop
+        b.tail = (b.tail || 0) + dt;
+        if (b.tail > 0.045 && v > 0.15) { b.tail = 0; fx('drops/ball-' + (b.gold ? 'gold' : 'ink'), x, y, NB.BR / 10 * 1.6, { life: 0.28, opacity: 0.45, grow: -0.35, order: 59, rot: 0 }); }
         b.px = x; b.py = y;
         b.mesh.position.set(W2(x), H2(y), 0);
         const st = clamp(v * 0.08, 0, 0.35);                           // a drop stretches with speed
@@ -451,7 +480,7 @@
       } else {
         b.sink += dt * 4 * Math.max(1, S.rate / 1.8);
         const k = Math.min(1, b.sink), tx = b.k === -1 ? NB.GATE.x : NB.pocketX(b.k), ty = b.k === -1 ? NB.GATE.y + 4.5 : 137;
-        b.mesh.position.set(W2(lerp(b.sx, tx, eOut(k))), H2(lerp(b.sy, ty, k * k)), 0); b.mesh.scale.setScalar(1 - k * 0.35); b.mesh.rotation.z = 0;
+        b.mesh.position.set(W2(lerp(b.sx, tx, eOut(k))), H2(lerp(b.sy, ty, k * k)), 0); b.mesh.scale.setScalar(1 - k * 0.35); b.mesh.rotation.z = lerp(b.mesh.rotation.z, -Math.PI / 2, Math.min(1, dt * 12));
         if (k >= 1) { S.board.remove(b.mesh); b.mesh.material.dispose(); S.balls.splice(i, 1); }
       }
     }
@@ -462,7 +491,7 @@
     fish: [], boost: 0,
     build() {
       const geo = new T.PlaneGeometry(1, 356 / 1024, 32, 1);
-      [{ mix: 0, alpha: 0.55, len: 1.9, per: 27, ph: 0, cy: 119.5, ax: 3.3, ay: 0.38 }, { mix: 1, alpha: 0.72, len: 1.6, per: 33, ph: 2.6, cy: 121, ax: 2.9, ay: 0.3 }].forEach(o => {
+      [{ mix: 0, alpha: 0.82, len: 2.4, per: 24, ph: 0, cy: 118.5, ax: 3.3, ay: 0.45 }, { mix: 1, alpha: 0.95, len: 2.05, per: 29, ph: 2.6, cy: 120.5, ax: 2.9, ay: 0.35 }].forEach(o => {
         const mat = new T.ShaderMaterial({ uniforms: { a: { value: S.tex.koiA }, b: { value: S.tex.koiB }, uT: { value: 0 }, uAmp: { value: 0.06 }, uFreq: { value: 4 }, uMix: { value: o.mix }, uAlpha: { value: o.alpha } },
           vertexShader: KOI_V, fragmentShader: KOI_F, transparent: true, depthTest: false, depthWrite: false });
         const m = new T.Mesh(geo, mat); m.renderOrder = 12; S.board.add(m);
@@ -500,6 +529,9 @@
         f.face = lerp(f.face, vx >= 0 ? 1 : -1, Math.min(1, dt * 2.4));            // the turn: the body narrows through edge-on
         const fc = Math.abs(f.face) < 0.1 ? 0.1 * Math.sign(f.face || 1) : f.face;
         f.m.position.set(x, y, 0);
+        // the water answers: a faint ring opens behind the swimming fish now and then
+        f.rip = (f.rip || rand(0, 1)) + dt * fast;
+        if (f.rip > 1.6 && !f.gold) { f.rip = rand(0, 0.5); fx('enso/ink', x - Math.sign(fc) * f.len * 0.35, y, f.len * 0.35, { world: true, life: 1.4, opacity: 0.22, grow: 1.3, order: 11 }); }
         f.m.rotation.z = Math.atan2(vy, Math.abs(vx) + 1e-4) * 0.8 * Math.sign(fc);
         f.m.scale.set(f.len * fc, f.len, 1);
         f.mat.uniforms.uT.value = f.sw; f.mat.uniforms.uFreq.value = 4.2; f.mat.uniforms.uAmp.value = 0.05 + this.boost * 0.02;
@@ -509,6 +541,7 @@
   };
   function fx(key, fxp, fyp, size, o = {}) {
     if (!S.img[key]) return;
+    if (S.fx.length > (S.weak ? 140 : 320) && !o.must) return;      // a busy turbo round: the small touches give way first
     const m = sprite(key, size, null, { order: o.order || 64, color: o.color, opacity: 0, add: o.add });
     m.position.set(o.world ? fxp : W2(fxp), o.world ? fyp : H2(fyp), 0); m.rotation.z = o.rot == null ? rand(0, 6.28) : o.rot;
     (o.parent || S.board).add(m);
@@ -524,17 +557,35 @@
       p.vy -= p.g * dt; p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt;
       if (k >= 1) { p.parent.remove(p.m); p.m.material.dispose(); p.m.geometry.dispose(); S.fx.splice(i, 1); }
     }
-    for (const c of [...S.cups, S.gate]) {
-      if (!c || !c.pulse) continue;
-      c.pulse = Math.max(0, c.pulse - dt * 3); const s = 1 + Math.sin(c.pulse * Math.PI) * 0.12;
+    if (S.gate && S.gate.pulse) {
+      const c = S.gate; c.pulse = Math.max(0, c.pulse - dt * 3); const s = 1 + Math.sin(c.pulse * Math.PI) * 0.12;
       c.back.scale.set(s, s, 1); c.front.scale.set(s, s, 1);
+    }
+    // a cup that catches a drop: squashes down, springs up taller, and settles (a damped bounce on its base)
+    for (const c of S.cups) {
+      if (!c.pulse) continue;
+      c.pulse = Math.max(0, c.pulse - dt * 1.6);
+      const t = 1 - c.pulse, b = Math.exp(-4.5 * t) * Math.cos(t * Math.PI * 5.5) * (c.pulse > 0 ? 1 : 0), a = c.amp || 1;
+      poseCup(c, c.sc * (1 + 0.16 * a * b), c.sc * (1 - 0.2 * a * b));
+    }
+    if (S.labPop) {
+      let any = false;
+      for (let k = 0; k < S.labPop.length; k++) if (S.labPop[k] > 0) { S.labPop[k] = Math.max(0, S.labPop[k] - dt * 2.6); any = true; }
+      // the strip is a big canvas: redraw it at ~30 fps while a value pops, and once more when all have settled
+      if ((any && S.t - (S.labT || 0) > 0.033) || (!any && S.labWas)) { drawLabels(); S.labT = S.t; }
+      S.labWas = any;
     }
   }
 
   /* ---------- reactions the game asks for ---------- */
   function landFx(k, tier, gold) {
-    const c = S.cups[k]; c.pulse = 1;
+    const c = S.cups[k]; c.pulse = 1; c.amp = Math.min(1.6, 0.8 + tier * 0.2 + (gold ? 0.3 : 0));
+    if (S.labPop) S.labPop[k] = 1;
     const col = new T.Color(gold ? CUP_COL.gold : CUP_COL[CUP[k]]).getHex();
+    // ink jumps out of the cup: a few beads thrown up that fall back, more for a richer cup
+    const nb = 3 + Math.min(4, tier) + (gold ? 2 : 0);
+    for (let i = 0; i < nb; i++) fx('drops/ball-' + (gold || CUP[k] === 'gold' ? 'gold' : 'ink'), NB.pocketX(k) + rand(-1.5, 1.5), 132.2, rand(0.12, 0.22), { life: rand(0.45, 0.7), opacity: 0.9, grow: -0.2, vx: rand(-0.9, 0.9), vy: rand(1.4, 2.4) * (1 + tier * 0.12), g: 7, order: 71, rot: 0 });
+    fx('splash/' + 'abcdef'[(Math.random() * 6) | 0], NB.pocketX(k), 133.2, 0.8 + tier * 0.15, { life: 0.45, color: col, opacity: 0.7, grow: 0.6, order: 69 });
     fx('wash/' + 'abcdef'[(Math.random() * 6) | 0], NB.pocketX(k), 132, 1.2 + tier * 0.5, { life: 0.9, color: col, opacity: 0.55, grow: 0.7, order: 26 });
     if (tier >= 2 || gold) fx('splash/' + 'acf'[(Math.random() * 3) | 0], NB.pocketX(k), 133, 1.0 + tier * 0.35, { life: 0.7, color: tier >= 4 || gold ? 0xc9a24a : 0x1b1a18, opacity: 0.85, order: 66 });
     if (tier >= 1) wash(NB.pocketX(k), 116 - tier * 6, 12 + tier * 9, 0.6 + tier * 0.15);
@@ -617,8 +668,17 @@
     stepBalls(dt); stepFx(dt); stepPaper(dt); Reels.step(dt); Koi.step(dt); Pond.step(dt);
     S.fever = lerp(S.fever, S.feverOn ? 1 : 0, Math.min(1, dt * 1.5)); S.mats.paper.uniforms.fever.value = S.fever;
     // the seal breathes a little, and stamps on a gate hit
-    const sp = 1 + Math.sin(S.t * 1.3) * 0.004 + (S.gate.pulse ? Math.sin(S.gate.pulse * Math.PI) * 0.03 : 0);
+    const sp = 1 + Math.sin(S.t * 1.6) * 0.014 + (S.gate.pulse ? Math.sin(S.gate.pulse * Math.PI) * 0.03 : 0);
     S.seal.scale.set(sp, sp, 1);
+    // the gold cups: their halo breathes, and every few seconds a glint runs across one of them
+    for (const c of S.cups) if (c.glow) c.glow.material.opacity = Math.min(1, 0.62 + Math.sin(S.t * 2.1 + c.k) * 0.22 + (S.feverOn ? 0.2 : 0));
+    S.glintT = (S.glintT || 0) + dt;
+    if (S.glintT > 2.6 && !S.reduced) {
+      S.glintT = rand(0, 0.8);
+      const c = S.cups[(S.glintSide = !S.glintSide) ? 0 : S.cups.length - 1], hw = c.w * c.sc * 0.32, y = c.y - c.h / 2 + c.h * c.sc * 0.55;
+      fx('fx/spark', c.x - hw, y + 0.04, c.w * 0.55, { world: true, life: 0.55, opacity: 1, grow: 0.5, vx: hw * 2 / 0.55, order: 72, rot: 0.3 });
+      fx('fx/spark', c.x + hw * 0.4, y + c.h * 0.22, c.w * 0.34, { world: true, life: 0.45, opacity: 0.9, grow: 0.4, order: 72, rot: 0, delay: 0.3 });
+    }
     S.shake = Math.max(0, S.shake - dt * 2);
     const sh = S.shake && !S.reduced ? S.shake * 0.12 : 0;
     S.board.position.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, 0);
@@ -635,14 +695,29 @@
   // while the tab is hidden the round must still finish: the game calls this to move time forward
   function advance(dt) { step(dt); }
 
+  // two soft shapes painted in code (no new art files): a round glow, and a four-point glint
+  function makeFxArt() {
+    const c1 = document.createElement('canvas'); c1.width = c1.height = 128; const g1 = c1.getContext('2d');
+    const rg = g1.createRadialGradient(64, 64, 0, 64, 64, 64);
+    rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.35, 'rgba(255,255,255,.55)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g1.fillStyle = rg; g1.fillRect(0, 0, 128, 128); S.img['fx/glow'] = c1;
+    const c2 = document.createElement('canvas'); c2.width = c2.height = 128; const g2 = c2.getContext('2d');
+    g2.translate(64, 64);
+    const star = (len, wid, a) => { g2.save(); g2.globalAlpha = a; g2.beginPath(); for (let i = 0; i < 4; i++) { g2.rotate(Math.PI / 2); g2.moveTo(0, 0); g2.quadraticCurveTo(wid, -wid, 0, -len); g2.quadraticCurveTo(-wid, -wid, 0, 0); } g2.fill(); g2.restore(); };
+    g2.fillStyle = '#fff'; star(62, 7, 1);
+    const cg = g2.createRadialGradient(0, 0, 0, 0, 0, 22); cg.addColorStop(0, 'rgba(255,255,255,1)'); cg.addColorStop(1, 'rgba(255,255,255,0)');
+    g2.fillStyle = cg; g2.fillRect(-22, -22, 44, 44); S.img['fx/spark'] = c2;
+  }
+
   /* ---------- build ---------- */
   const ART = ['board/painting', 'board/rod', 'board/seal', 'cups/clay', 'cups/ink', 'cups/indigo', 'cups/red', 'cups/redgold', 'cups/gold',
-    'drops/ink', 'drops/gold', 'pins/a', 'pins/b', 'pins/c', 'gate/cup', 'gate/postL', 'gate/postR', 'enso/ink', 'enso/red', 'icons/minus',
+    'drops/ink', 'drops/gold', 'drops/ball-ink', 'drops/ball-gold', 'tags/paper', 'tags/indigo', 'tags/red', 'tags/gold', 'pins/a', 'pins/b', 'pins/c', 'gate/cup', 'gate/postL', 'gate/postR', 'enso/ink', 'enso/red', 'icons/minus',
     'koi/ink', 'koi/color', 'splash/a', 'splash/b', 'splash/c', 'splash/d', 'splash/e', 'splash/f',
     'wash/a', 'wash/b', 'wash/c', 'wash/d', 'wash/e', 'wash/f', 'digits/ink', 'digits/gold', 'ui/paper'];
   async function build(stage, artMeta, o = {}) {
     S.reduced = !!o.reduced;
     S.img = await loadAll(ART);
+    makeFxArt();
     Dig.make('ink', S.img['digits/ink'], artMeta.digits_ink);
     Dig.make('gold', S.img['digits/gold'], artMeta.digits_gold);
     Dig.make('red', S.img['digits/ink'], artMeta.digits_ink, '#c8372d');

@@ -36,7 +36,7 @@ body{background:#0b0d16}
 /* snow falling behind the board */
 .hx-amb{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden}
 .hx-sn{position:absolute;left:0;top:0;height:auto;will-change:transform}
-.hx[data-shape="xs"] :is(.hx-logo,.hx-hero,.hx-total){display:none}
+.hx[data-shape="xs"] :is(.hx-logo,.hx-hero,.hx-total,.hx-floor){display:none}
 
 /* the painted digits */
 .dg{display:inline-flex;align-items:flex-end;justify-content:center;pointer-events:none;--gh:1em}
@@ -282,7 +282,7 @@ body{background:#0b0d16}
   border:0 solid transparent;
   border-image:url("assets/bar-frame.webp") 156 262 80 262 fill / calc(156 * var(--k)) calc(262 * var(--k)) calc(80 * var(--k)) calc(262 * var(--k)) stretch}
 /* small desktop windows (800x450 and up) get smaller buttons, so the frame's leaves leave the plaques their room */
-.lzb[data-size="desk"]{--b:clamp(40px,7.5vh,54px)!important;--s:clamp(66px,12.5vh,90px)!important;--fo:calc(216 * var(--k));
+.lzb[data-size="desk"]{--b:clamp(36px,min(7.5vh,4.6vw),54px)!important;--s:clamp(60px,min(12.5vh,7.7vw),90px)!important;--fo:calc(216 * var(--k));
   padding-top:calc(213 * var(--k) - var(--s) / 2 + 6px);padding-bottom:calc(143 * var(--k) - var(--s) / 2 + 14px + env(safe-area-inset-bottom,0px))}
 .lzb[data-size="desk"] .lzb-body{max-width:min(880px,100% - 2 * var(--fo));margin:0 auto}
 .lzb-go .lzb-auto{width:var(--b);padding:0}
@@ -323,3 +323,7 @@ body{background:#0b0d16}
 .hw .hw-rim{display:none}
 .hw .hw-bird{translate:0 var(--rimgap,0px)}                       /* the woodpecker comes down onto the panels */
 .hw .hw-ptr{translate:0 calc(var(--rimgap,0px) * .5)}               /* and the pointer to just over their tops */
+
+
+/* the painted snow floor (placeFloor in game.js): in front of the trunk's foot, behind the miser and the buttons */
+.hx-floor{position:absolute;max-width:none;pointer-events:none;z-index:2}

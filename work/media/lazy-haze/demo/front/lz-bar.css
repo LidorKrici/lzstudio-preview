@@ -1,0 +1,168 @@
+/* LZ.Bar: the studio's one bet bar. Generic, quiet, clear, like the Hacksaw bar (Lidor's reference, 2026-12-02):
+ * floating dark rectangular boxes, white type, a round turbo button, a big round spin button with a white ring.
+ * A game may change only the accent:  .lzb{ --lzb-accent:#f5c542 }  (or LZ.Bar.mount(host, { accent })).
+ * Font: Manrope by default (list "manrope" in game.json fonts), or set --lzb-font. */
+.lzb{
+  --lzb-accent:#f2c14e;            /* the one colour a game may change: menu icon, turbo/autoplay on, the win */
+  --lzb-accent-ink:#0c0d10;
+  --lzb-font:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --lzb-box:rgba(12,12,14,.82);
+  --lzb-text:#ffffff;
+  --lzb-ease:cubic-bezier(.23,1,.32,1);
+  --b:54px;--s:90px;--gap:10px;--r:8px;
+  position:absolute;left:0;right:0;bottom:0;z-index:40;pointer-events:none;
+  padding:10px max(12px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));
+  font-family:var(--lzb-font);color:var(--lzb-text);line-height:1.1;
+  -webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
+  transition:translate .38s var(--lzb-ease),opacity .3s ease;
+}
+.lzb.is-fixed{position:fixed}
+.lzb.is-hidden{translate:0 calc(100% + 24px);opacity:0}
+.lzb.is-hidden *{pointer-events:none!important}
+.lzb *{box-sizing:border-box}
+.lzb [hidden]{display:none!important}
+.lzb :is(button,.lzb-box,.lzb-pop,.lzb-note){pointer-events:auto}
+.lzb button{font:inherit;color:inherit;margin:0;padding:0;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.lzb button:focus-visible{outline:2px solid var(--lzb-accent);outline-offset:2px}
+.lzb svg{display:block;width:100%;height:100%}
+.lzb-body{position:relative;container-type:inline-size}
+
+/* ---------- Boxes ---------- */
+.lzb .lzb-box{height:var(--b);display:flex;align-items:center;border-radius:var(--r);background:var(--lzb-box);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.lzb-main{flex:1 1 auto;min-width:0;gap:clamp(10px,2.4cqw,22px);padding:0 calc(var(--b) * .36) 0 calc(var(--b) * .14)}
+.lzb-menu-b{flex:none;width:calc(var(--b) * .82);height:var(--b);display:grid;place-items:center;color:var(--lzb-accent);border-radius:var(--r)!important;transition:background-color .18s}
+.lzb-menu-b svg{width:56%;height:56%}
+.lzb-menu-b[aria-expanded="true"]{background:rgba(255,255,255,.08)}
+@media (hover:hover){ .lzb-menu-b:hover{background:rgba(255,255,255,.07)} }
+
+/* ---------- Values: BALANCE / WIN / AMOUNT ---------- */
+.lzb-v{display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0}
+.lzb-lbl{font-size:12px;font-weight:800;letter-spacing:.03em;color:var(--lzb-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lzb-num{font-size:calc(var(--b) * .37);font-weight:800;letter-spacing:.005em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .25s}
+.lzb-bal{align-items:flex-start}
+.lzb-win{margin-left:auto;align-items:flex-end;text-align:right}
+.lzb-win.has .lzb-num{color:var(--lzb-accent)}
+.lzb-win.big .lzb-num{text-shadow:0 0 18px color-mix(in srgb,var(--lzb-accent) 60%,transparent)}
+.lzb-win.pop .lzb-num{animation:lzbPop .5s var(--lzb-ease)}
+.lzb-bal.up .lzb-num{animation:lzbUp .8s ease-out}
+@keyframes lzbPop{0%{scale:1}35%{scale:1.12}100%{scale:1}}
+@keyframes lzbUp{0%{color:var(--lzb-accent)}100%{color:var(--lzb-text)}}
+.lzb-amt{align-items:flex-start;text-align:left;padding:4px 6px!important;margin:0 -6px!important;border-radius:6px!important;transition:background-color .18s}
+@media (hover:hover){ .lzb-amt:hover{background:rgba(255,255,255,.07)!important} }
+.lzb-amt-row{display:flex;align-items:center;gap:3px;min-width:0;max-width:100%}
+.lzb-caret{display:block;flex:none;width:12px;height:12px;opacity:.6}
+.lzb-amtbox .lzb-caret{display:none}
+
+/* ---------- Amount box with arrows ---------- */
+.lzb-amtbox{flex:none;gap:6px;padding:0 4px 0 calc(var(--b) * .3)}
+.lzb-amtbox .lzb-amt{min-width:calc(var(--b) * 1.55)}
+.lzb-arrows{display:flex;flex-direction:column;align-items:center}
+.lzb-arrow{display:grid;place-items:center;color:var(--lzb-text);border-radius:6px!important;transition:background-color .18s,opacity .18s,scale .12s var(--lzb-ease)}
+.lzb-arrows .lzb-arrow{width:calc(var(--b) * .8);height:calc(var(--b) / 2 - 2px)}
+.lzb-arrows .lzb-arrow svg{width:calc(var(--b) * .38);height:calc(var(--b) * .38)}
+@media (hover:hover){ .lzb-arrow:hover{background:rgba(255,255,255,.08)} }
+.lzb-arrow:active{scale:.9}
+.lzb-arrow.edge{opacity:.3}                       /* smallest / largest amount (never because a round runs) */
+
+/* ---------- Turbo: round, white ring ---------- */
+.lzb-turbo{flex:none;width:var(--b);height:var(--b);border-radius:50%!important;display:grid;place-items:center;
+  background:var(--lzb-box)!important;border:calc(var(--b) * .05) solid #fff!important;color:#fff;
+  box-shadow:0 6px 16px -6px rgba(0,0,0,.6);transition:border-color .18s,color .18s,box-shadow .18s,scale .12s var(--lzb-ease)}
+.lzb-turbo svg{width:50%;height:50%}
+.lzb-turbo:active{scale:.93}
+.lzb-turbo.on{border-color:var(--lzb-accent)!important;color:var(--lzb-accent);box-shadow:0 0 16px -2px color-mix(in srgb,var(--lzb-accent) 55%,transparent)}
+
+/* ---------- Autoplay: a box ---------- */
+.lzb-auto{position:relative;flex:none;width:var(--b);justify-content:center;color:#fff;transition:background-color .18s,scale .12s var(--lzb-ease)}
+.lzb-auto-i{display:grid;place-items:center;width:calc(var(--b) * .56);height:calc(var(--b) * .56)}
+.lzb-auto-n{display:none;font-weight:800;font-size:calc(var(--b) * .38);font-variant-numeric:tabular-nums;color:var(--lzb-accent)}
+.lzb-auto.on .lzb-auto-i{display:none}
+.lzb-auto.on .lzb-auto-n{display:block}
+@media (hover:hover){ .lzb-auto:hover{background:rgba(32,32,36,.9)} }
+.lzb-auto:active{scale:.95}
+
+/* ---------- Spin: big, round, dark, white ring. It never changes during a round. ---------- */
+.lzb-spin{position:relative;z-index:1;flex:none;width:var(--s);height:var(--s);border-radius:50%!important;display:grid;place-items:center;
+  background:rgba(10,10,12,.92)!important;border:calc(var(--s) * .065) solid #fff!important;color:#fff;
+  box-shadow:0 0 0 calc(var(--s) * .04) rgba(0,0,0,.4),0 12px 28px -8px rgba(0,0,0,.7);transition:scale .14s var(--lzb-ease),background-color .2s}
+.lzb-spin-i{display:grid;place-items:center;width:52%;height:52%}
+.lzb-spin-i.go{animation:lzbTurn .6s var(--lzb-ease)}
+.lzb-spin:active{scale:.95}
+@media (hover:hover){ .lzb-spin:hover{background:#1a1a1f!important} }
+@keyframes lzbTurn{from{rotate:0deg}to{rotate:360deg}}
+
+/* ---------- Bonus and replay (standard 8.2) ---------- */
+.lzb[data-state="bonus"] .lzb-arrow,
+.lzb[data-state="replay"] :is(.lzb-arrow,.lzb-auto){visibility:hidden}
+.lzb:is([data-state="bonus"],[data-state="replay"]) .lzb-amt{pointer-events:none}
+.lzb:is([data-state="bonus"],[data-state="replay"]) .lzb-caret{display:none}
+.lzb[data-state="bonus"] .lzb-amt .lzb-num{color:var(--lzb-accent)}
+
+/* ---------- Note, menu, amount picker ---------- */
+.lzb-note{position:absolute;left:50%;bottom:calc(100% + 6px);translate:-50% 0;z-index:3;max-width:calc(100% - 24px);
+  padding:9px 16px;border-radius:var(--r);background:rgba(12,12,14,.94);font-size:13px;font-weight:700;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:lzbNote .28s var(--lzb-ease)}
+.lzb-pop{position:absolute;bottom:calc(100% + 4px);z-index:4;padding:6px;border-radius:10px;background:rgba(14,14,17,.97);
+  box-shadow:0 22px 50px -14px rgba(0,0,0,.8);animation:lzbIn .22s var(--lzb-ease)}
+.lzb-menu{min-width:220px;display:flex;flex-direction:column}
+.lzb-mi{display:flex!important;align-items:center;justify-content:space-between;gap:16px;width:100%;text-align:left;padding:12px 14px!important;border-radius:7px!important;font-size:14px!important;font-weight:700!important}
+@media (hover:hover){ .lzb-mi:hover{background:rgba(255,255,255,.08)!important} }
+.lzb-sw{font-style:normal;font-size:11px;font-weight:800;letter-spacing:.06em;padding:3px 8px;border-radius:5px;background:rgba(255,255,255,.1);color:rgba(255,255,255,.7)}
+.lzb-sw.on{background:var(--lzb-accent);color:var(--lzb-accent-ink)}
+.lzb-hint{margin:4px 14px 6px;font-size:11px;letter-spacing:.04em;color:rgba(255,255,255,.5)}
+.lzb-pick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;width:min(320px,calc(100cqw - 16px));max-height:min(300px,60vh);overflow:auto}
+.lzb-chip{min-height:40px;padding:0 4px!important;border-radius:7px!important;background:rgba(255,255,255,.06)!important;font-size:13px!important;font-weight:800!important;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (hover:hover){ .lzb-chip:hover{background:rgba(255,255,255,.12)!important} }
+.lzb-chip.on{background:var(--lzb-accent)!important;color:var(--lzb-accent-ink)}
+@keyframes lzbIn{from{opacity:0;translate:0 6px}to{opacity:1;translate:0 0}}
+@keyframes lzbNote{from{opacity:0;translate:-50% 6px}to{opacity:1;translate:-50% 0}}
+
+/* ================= Layouts ================= */
+/* Desktop (the reference picture): (turbo) [menu BALANCE ...... WIN] [AMOUNT up/down] [auto (SPIN)] */
+.lzb[data-size="desk"] .lzb-body{display:flex;align-items:center;gap:var(--gap)}
+.lzb-go{flex:none;display:flex;align-items:center}
+.lzb-go .lzb-auto{width:calc(var(--b) * 1.2 + var(--s) * .42);padding-right:calc(var(--s) * .42)}
+.lzb-go .lzb-spin{margin-left:calc(var(--s) * -.42)}
+
+/* Phone upright: (turbo) [down] (SPIN) [up] [auto] above one box [menu BALANCE AMOUNT WIN] */
+.lzb[data-size="port"] .lzb-body{display:flex;flex-direction:column;gap:8px}
+.lzb-row1{display:flex;align-items:center;justify-content:center;gap:6px}
+.lzb-row1 .lzb-arrow{width:var(--b);height:var(--b);justify-content:center}
+.lzb-row1 .lzb-arrow svg{width:46%;height:46%}
+@media (hover:hover){ .lzb-row1 .lzb-arrow:hover{background:rgba(32,32,36,.9)} }
+.lzb[data-size="port"] .lzb-main{gap:8px;padding-right:14px}
+.lzb[data-size="port"] .lzb-main>.lzb-v{flex:1 1 0}
+.lzb[data-size="port"] .lzb-main .lzb-amt{align-items:center;text-align:center;margin:0!important}
+.lzb[data-size="port"] .lzb-win{margin-left:0}
+.lzb[data-size="port"] .lzb-num{font-size:clamp(14px,4.4cqw,18px)}
+.lzb[data-size="port"] .lzb-lbl{font-size:11px}
+
+/* Phone on its side and popout S: one row at the bottom, and (auto) (SPIN) (turbo) in a column on the right. */
+.lzb:is([data-size="land"],[data-size="tiny"]) .lzb-row{display:flex;align-items:center;gap:var(--gap)}
+.lzb-col{position:absolute;right:0;bottom:calc(100% + 8px);display:flex;flex-direction:column;align-items:center;gap:6px}
+.lzb[data-size="land"] .lzb-arrows{flex-direction:row;gap:2px}
+.lzb[data-size="land"] .lzb-arrows .lzb-arrow{width:44px;height:var(--b)}
+.lzb[data-size="tiny"]{--gap:6px;--r:6px;padding:6px 8px 6px}
+.lzb[data-size="tiny"] .lzb-col{gap:4px;bottom:calc(100% + 4px)}
+.lzb[data-size="tiny"] .lzb-main{gap:10px;padding-right:10px}
+.lzb[data-size="tiny"] .lzb-lbl{font-size:12px}       /* 12px minimum at 400x225 (standard 8.5) */
+.lzb[data-size="tiny"] .lzb-num{font-size:14px}
+.lzb[data-size="tiny"] .lzb-v{gap:0}
+.lzb[data-size="tiny"] .lzb-amtbox{padding-left:10px}
+.lzb[data-size="tiny"] .lzb-amtbox .lzb-amt{min-width:64px}
+.lzb[data-size="tiny"] .lzb-mi{padding:9px 12px!important}
+.lzb[data-size="tiny"] .lzb-pop{max-height:180px;overflow:auto}
+.lzb[data-size="tiny"] .lzb-chip{min-height:30px}
+
+@media (prefers-reduced-motion:reduce){
+  .lzb,.lzb *{animation:none!important;transition:none!important}
+}
+
+/* ---------- With the lz-core shell (LZ.Bar.attachShell) ----------
+ * The bar takes the place of the side panel and of the wallet / rules / sound buttons in the top bar.
+ * The stage keeps the room above the bar; on phones on their side the button column floats over its right edge. */
+body.lzb-shell .lz-app{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto minmax(0,1fr)!important;grid-template-areas:"top" "stage"!important;
+  padding-bottom:var(--lzb-strip,80px)!important}
+body.lzb-shell .lz-panel{display:none!important}
+body.lzb-shell .lz-top :is(.lz-wallet,#lzInfo,#lzSound){display:none!important}

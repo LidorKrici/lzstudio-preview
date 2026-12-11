@@ -5,10 +5,16 @@
 (() => {
   'use strict';
   const PICKS = { nibble: 3, forage: 5, feast: 8 };
+  // value multiplier of the good mushrooms per mode: a copy of RISK_MULT in math/game.mjs (keep the two the same)
+  const RISK = { nibble1: 0.5, nibble2: 0.65, nibble3: 0.9, nibble4: 1.2, nibble5: 1.65, forage1: 0.35, forage2: 0.6, forage3: 0.9, forage4: 1.5, forage5: 2.65, feast1: 0.3, feast2: 0.6, feast3: 1.3, feast4: 3, feast5: 7.75 };
+  // a mode is basket + risk (how many rotten mushrooms hide among the 15 sprouts), e.g. forage3 (Lidor 2026-12-10)
+  const basketOf = m => String(m || 'forage3').replace(/\d+$/, '') || 'forage';
+  const rotOf = m => +(String(m || '').match(/\d+$/) || [3])[0];
+  const pickMode = (b, r) => { const s = $(`#lzModes button[data-mode="${b}${r}"]`); if (s) s.click(); };
   const GOOD = { dew: 1, bluecap: 1, violet: 1, lantern: 1, gold: 1 };
   const LEVEL_MULT = [1, 2, 3, 5, 10, 25, 50, 100];
   // Win tiers named from the world (7.1). The thresholds come from tuning.json (winTiersX, standard 3.3).
-  const TIER_NAMES = ['BRIGHT HARVEST', 'BLOOMING HARVEST', 'MOONLIT HARVEST', 'STARFALL', 'GLOWCAP!'];
+  const TIER_NAMES = ['BRIGHT HARVEST', 'BLOOMING HARVEST', 'MOONLIT HARVEST', 'STARFALL', 'TOXIC SHROOM!'];
   const FALLBACK = { music: { level_1: 2, level_2: 5, level_3: 100 }, bigWinReactionX: 10, winTiersX: [10, 25, 50, 100, 1000] };
   let api, scene, bar, tuning = {}, ui = {}, amount = 0, busy = false;
   const $ = s => document.querySelector(s);
@@ -22,7 +28,12 @@
   function layoutAll() {
     if (!scene) return;
     const css = getComputedStyle(document.documentElement);
-    const strip = parseFloat(css.getPropertyValue('--lzb-strip')) || 0;
+    // Big screens (Lidor 2026-12-10: "the symbols are too small"): the controls grow with the window height,
+    // so a 4K screen looks like 1600x900 and not like a tiny HUD on a huge garden. Phones upright stay 1.
+    const ui = innerWidth / innerHeight < .9 ? 1 : Math.max(1, Math.min(2.4, innerHeight / 900));
+    document.documentElement.style.setProperty('--gc-ui', ui.toFixed(3));
+    const bar = $('.lzb');
+    const strip = bar ? bar.getBoundingClientRect().height : (parseFloat(css.getPropertyValue('--lzb-strip')) || 0);
     const top = document.body.classList.contains('gc-intro') ? 0 : (($('.lz-top') || {}).offsetHeight || 0) + 8;
     const extra = innerWidth / innerHeight < .9 ? 92 : 0;          // phones upright: the basket choice sits above the bar
     scene.layout(innerWidth, innerHeight, strip + extra, top);
@@ -44,7 +55,7 @@
     let skip = false; try { skip = localStorage.getItem('gc-skip-intro') === '1'; } catch (e) { /* private mode */ }
     const box = el('div', 'gc-intro');
     box.innerHTML = `
-      <img class="gc-logo" src="assets/logo.webp" alt="GLOWCAP" draggable="false">
+      <img class="gc-logo" src="assets/logo.webp" alt="TOXIC SHROOM" draggable="false">
       <div class="gc-lines"><p><i></i>PICK YOUR BASKET<i></i></p><p><i></i>POISON ENDS THE ROUND<i></i></p><p><i></i>MOON BONUS: GLOW PATCHES MULTIPLY<i></i></p></div>
       <div class="gc-vol"><span>VOLATILITY</span><div class="gc-phases"><b class="p1"></b><b class="p2"></b><b class="p3"></b><b class="p4"></b><b class="p5 off"></b></div></div>
       <div class="gc-load"><span>THE MOON IS RISING</span><em>0%</em></div>
@@ -71,10 +82,19 @@
     const pick = el('div', 'gc-pick');
     [['nibble', 'pouch', 'POUCH', '3 PICKS'], ['forage', 'basket', 'BASKET', '5 PICKS'], ['feast', 'cart', 'CART', '8 PICKS']].forEach(([m, img, name, n]) => {
       const b = el('button', 'gc-pk', `<img src="assets/pick-${img}.webp" alt="" draggable="false"><b>${name}</b><small>${n}</small>`);
-      b.type = 'button'; b.dataset.mode = m;
-      b.addEventListener('click', () => { if (busy) return; const s = $(`#lzModes button[data-mode="${m}"]`); if (s) s.click(); });
+      b.type = 'button'; b.dataset.basket = m;
+      b.addEventListener('click', () => { if (busy) return; pickMode(m, rotOf(api.mode)); });
       pick.append(b);
     });
+    // the risk: how many rotten mushrooms hide among the sprouts
+    const risk = el('div', 'gc-risk', '<b>ROTTEN</b><div class="gc-risk-row"></div>');
+    [1, 2, 3, 4, 5].forEach(n => {
+      const b = el('button', 'gc-rk', `<img src="assets/rot-icon.webp" alt="" draggable="false"><span>${n}</span>`);
+      b.type = 'button'; b.dataset.rot = n; b.setAttribute('aria-label', n + ' rotten');
+      b.addEventListener('click', () => { if (busy) return; pickMode(basketOf(api.mode), n); });
+      risk.querySelector('.gc-risk-row').append(b);
+    });
+    pick.append(risk); ui.risk = risk;
     hud.append(pick); ui.pick = pick;
     ui.auto = el('button', 'gc-autopick', '<span class="gc-sw"><i></i></span><b>AUTO PICK</b>'); ui.auto.type = 'button';
     ui.auto.addEventListener('click', () => { emit('click'); setAutoPick(!autoPick); });
@@ -91,7 +111,10 @@
     ui.amt = el('div', 'gc-amt', '<b></b><small></small>'); ui.amt.style.opacity = '0'; document.body.append(ui.amt);
     ui.fx = el('div', 'gc-fx'); document.body.append(ui.fx);
     // the pick prompt, with a way to let the garden choose
-    ui.hint = el('div', 'gc-hint', '<b></b><button type="button">PICK FOR ME</button>'); hud.append(ui.hint);
+    ui.hint = el('div', 'gc-hint', '<b></b><button type="button">PICK FOR ME</button><button type="button" class="gc-hint-auto"><span class="gc-sw"><i></i></span>AUTO</button>'); hud.append(ui.hint);
+    // AUTO in the pick bar too (Lidor 2026-12-10): turns auto pick on and picks this sprout at once
+    ui.hintAuto = ui.hint.querySelector('.gc-hint-auto');
+    ui.hintAuto.addEventListener('click', () => { emit('click'); setAutoPick(!autoPick); });
     ui.hint.querySelector('button').addEventListener('click', () => { if (picking) { emit('click'); picking(freeSpot()); } });
     // bonus banner
     ui.bonus = el('div', 'gc-bonus', '<small>MOON HARVEST</small><b></b>'); hud.append(ui.bonus);
@@ -105,6 +128,8 @@
     document.body.append(ui.menu);
   }
   const COST = { moon: 100, fullmoon: 400, rain: 50 };
+  // Stake.us (social): no bet/buy/pay words on screen
+  const social = () => !!(api && api.social) || /^(XSC|XGC|XEC|XRC|WRW)$/.test(String(((window.LZ && LZ.params) || {}).currency || ''));
   function openBuy(which) {
     const cards = ui.menu.querySelector('.gc-cards'); cards.innerHTML = '';
     ui.menu.querySelector('h3').textContent = which === 'rain' ? 'RAIN BONUS' : 'MOON BONUS';
@@ -114,13 +139,17 @@
       const cost = COST[m];
       const c = el('div', 'gc-card ' + m, `${m === 'rain' ? '<span class="gc-buy-rain big"></span>' : '<span class="gc-card-moon"></span>'}<b>${name}</b><p>${text}</p>
         <div class="gc-phases small">${[1, 2, 3, 4, 5].map(i => `<b class="${i > vol ? 'off' : ''}"></b>`).join('')}</div>
-        <button type="button">BUY ${api.money(Math.round(api.amount * cost))}</button>`);
+        <button type="button">${social() ? 'PLAY' : 'BUY'} ${api.money(Math.round(api.amount * cost))}</button>`);
       c.querySelector('button').addEventListener('click', () => { ui.menu.classList.remove('on'); emit('click'); const f = $(`.lz-feat[data-mode="${m}"]`); if (f) f.click(); });
       cards.append(c);
     });
     ui.menu.classList.add('on');
   }
-  function markMode(m) { if (ui.pick) ui.pick.querySelectorAll('.gc-pk').forEach(b => b.classList.toggle('on', b.dataset.mode === m)); }
+  function markMode(m) {
+    if (!ui.pick) return;
+    ui.pick.querySelectorAll('.gc-pk').forEach(b => b.classList.toggle('on', b.dataset.basket === basketOf(m)));
+    ui.pick.querySelectorAll('.gc-rk').forEach(b => b.classList.toggle('on', +b.dataset.rot <= rotOf(m)));
+  }
 
   // ---------- floating value labels ----------
   function label(spot, text, cls, y) {
@@ -151,7 +180,7 @@
   const manual = ctx => !autoPick && !ctx.replay && !(window.LZ && LZ.state && LZ.state.auto);
   function setAutoPick(on) {
     autoPick = on; try { localStorage.setItem('gc-autopick', on ? '1' : '0'); } catch (e) { /* ignore */ }
-    if (ui.auto) { ui.auto.classList.toggle('on', on); ui.auto.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+    [ui.auto, ui.hintAuto].forEach(b => { if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } });
     if (on && picking) picking(freeSpot());               // switched on in the middle of a round: it takes over at once
   }
   function waitPick(left) {
@@ -183,7 +212,7 @@
     await scene.grow(e.spot, e.kind);
     scene.relax();
     if (GOOD[e.kind]) {
-      const add = inBonus ? e.add : e.value;
+      const add = e.add ?? e.value;
       emit('grow', { kind: e.kind, value: e.value, n: e.i });
       label(e.spot, '+' + api.fmtX(add / 100), e.kind, e.kind === 'lantern' || e.kind === 'gold' ? 2.0 : 1.5);
       if (inBonus === 'rain') { label(e.spot, '×' + e.grow, 'grow', .5); await scene.swell(e.spot, e.grow); }
@@ -198,7 +227,7 @@
       await scene.wilt(e.spot);
       setBasket(units, 'half');
     } else if (e.kind === 'redcap') {
-      emit('redcap'); label(e.spot, '×2', 'redx', 2.1);
+      emit('redcap'); label(e.spot, '×2', 'redx', 2.1); scene.shroom('grumpy');
       await scene.double(e.spot);
       setBasket(units, 'double');
     } else if (e.kind === 'coral') {
@@ -212,6 +241,7 @@
       await scene.puff(e.spot);
     } else if (e.kind === 'poison') {
       emit('poison');
+      scene.shroom('laugh');   // the Toxic Shroom cackles when the poison gets you (Lidor 2026-12-11)
       await scene.poison(e.spot);
       setBasket(0, 'rot'); emit('basketRot');
     } else if (e.kind === 'moon') {
@@ -248,7 +278,7 @@
     await wait(600);
     await (kind === 'rain' ? scene.rainMood(false) : scene.moonRise(false));
     document.body.classList.remove('gc-rain');
-    scene.setContainer(api.mode);
+    scene.setContainer(basketOf(api.mode));
     snd('music', 'base', 0);
     if (bar) bar.set({ state: 'ready' });
   }
@@ -261,7 +291,7 @@
       setBasket(ctx.winUnits, 'win');
       const react = tune(ctx.mode).bigWinReactionX;
       emit(ctx.winX < ctx.cost ? 'lossSmall' : x >= react * .5 ? 'winB' : x >= 2 ? 'winM' : 'winS');
-      if (ctx.winX >= ctx.cost) scene.fountain(0);
+      if (ctx.winX >= ctx.cost) { scene.fountain(0); if (ctx.winX >= ctx.cost * 2) scene.shroom('grumpy'); }
       await wait(ctx.winX >= ctx.cost ? 900 : 500);
       return;
     }
@@ -269,7 +299,7 @@
     const big = ui.big, name = big.querySelector('.gc-big-name'), amt = big.querySelector('.gc-big-amt');
     const onTap = () => { skip = true; };
     big.addEventListener('click', onTap);
-    big.classList.add('on'); snd('hold', .05);
+    big.classList.add('on'); snd('hold', .05); scene.shroom('grumpy');
     const total = ctx.winUnits, per = ctx.fast() ? 900 : 1700;
     let shown = 0;
     for (let t = 0; t <= top; t++) {
@@ -300,6 +330,27 @@
   }
 
   // ---------- the round ----------
+  // End of a base round (Lidor 2026-12-10): every sprout left opens, faded, like the board of Mines.
+  // The rotten ones are the real count still hidden (the mode's rotten minus the ones found); what the good ones
+  // were is only a picture: the math decides nothing about sprouts that were never picked.
+  const REVEAL = [['dew', 32], ['bluecap', 26], ['violet', 13.5], ['wilted', 8], ['coral', 7.5], ['earthstar', 6.6], ['redcap', 4.6], ['lantern', 4.45], ['gold', .27]];
+  const REVEAL_SUM = REVEAL.reduce((a, [, w]) => a + w, 0);
+  async function revealRest(events, ctx) {
+    const free = []; for (let i = 0; i < 15; i++) if (!scene.isPicked(i)) free.push(i);
+    if (!free.length) return;
+    for (let i = free.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [free[i], free[j]] = [free[j], free[i]]; }
+    const found = events.filter(e => e.type === 'grow' && e.kind === 'poison').length;
+    const rot = Math.max(0, Math.min(free.length, rotOf(ctx.mode) - found));
+    const list = free.map((i, n) => {
+      if (n < rot) return { i, kind: 'poison' };
+      let r = Math.random() * REVEAL_SUM; const k = REVEAL.find(([, w]) => (r -= w) < 0) || REVEAL[0];
+      return { i, kind: k[0] };
+    }).sort((a, b) => a.i - b.i);
+    emit('sprout', { tense: false });
+    await scene.reveal(list);
+    await wait(500);
+  }
+
   async function play(events, ctx) {
     busy = true; amount = ctx.amount;
     document.body.classList.add('gc-busy');
@@ -307,7 +358,7 @@
     await scene.reset();
     hideBasket();
     snd('level', 1);
-    let feature = false, picks = PICKS[ctx.mode] || 5, bonus = null;
+    let feature = false, picks = PICKS[basketOf(ctx.mode)] || 5, bonus = null;
     for (const e of events) {
       if (e.type === 'grow') { const g = manual(ctx) ? { ...e, spot: await waitPick(picks - e.i) } : e; await pick(g, ctx, false, e.i === picks - 1); if (e.kind === 'earthstar') picks = e.picks; }
       else if (e.type === 'bonus') { feature = true; bonus = e; picks = e.picks; await bonusIn(e, ctx); }
@@ -330,6 +381,7 @@
       }
     }
     if (feature) await bonusOut(ctx, bonus && bonus.kind);
+    else await revealRest(events, ctx);
     if (ctx.winUnits > 0) await celebrate(ctx);
     snd('level', 0); snd('loadRest');
     busy = false; document.body.classList.remove('gc-busy');
@@ -337,7 +389,10 @@
   }
 
   const RULES = `<h3>How to play</h3>
-    <p>Choose your basket, then press PLAY. Pick the sprouts yourself, or tap PICK FOR ME. Where you pick never changes the result: it is decided before the round is shown. Good mushrooms go into the basket and add their value. When all the picks are done, the basket pays its total × the play amount.</p>
+    <p>Choose your basket and how many rotten mushrooms hide in the garden (1 to 5), then press PLAY. Pick the sprouts yourself, or tap PICK FOR ME. Where you pick never changes the result: it is decided before the round is shown. Good mushrooms go into the basket and add their value. When all the picks are done, the basket wins its total × the play amount.</p>
+    <h3>Rotten mushrooms</h3><p>1 to 5 rotten mushrooms hide among the 15 sprouts. The more rotten mushrooms, the more every good mushroom is worth: its value is multiplied by the garden multiplier of your choice (shown in the table). A rotten mushroom rots the basket and the round ends with no win, unless a coral guards it.</p>
+    <p>When a round ends, the sprouts you did not pick open, faded: the rotten mushrooms still hidden show where they were. The good mushrooms shown there are only a picture and do not change any result.</p>
+    <table><thead><tr><th>Rotten</th><th>Pouch</th><th>Basket</th><th>Cart</th></tr></thead><tbody>${[1, 2, 3, 4, 5].map(n => `<tr><td>${n}</td>${['nibble', 'forage', 'feast'].map(b => `<td>×${RISK[b + n]}</td>`).join('')}</tr>`).join('')}</tbody></table>
     <table><thead><tr><th>Basket</th><th>Picks</th></tr></thead><tbody><tr><td>Pouch</td><td>3</td></tr><tr><td>Basket</td><td>5</td></tr><tr><td>Cart</td><td>8</td></tr></tbody></table>
     <table><thead><tr><th>Mushroom</th><th>Does</th></tr></thead><tbody>
       <tr><td>Dew cap (turquoise)</td><td>+0.20×</td></tr><tr><td>Blue cap</td><td>+0.50×</td></tr><tr><td>Violet cap</td><td>+1×</td></tr>
@@ -346,20 +401,18 @@
       <tr><td>Moon</td><td>Keeps the basket and starts the Moon bonus</td></tr><tr><td>Rain cloud</td><td>Keeps the basket and starts the Rain bonus</td></tr>
       <tr><td>Coral</td><td>Guards the basket: the next poison is caught by it and picking goes on (in a bonus, for that harvest)</td></tr><tr><td>Earthstar</td><td>Puffs spores: 2 more sprouts grow this round (in a bonus, in that harvest)</td></tr></tbody></table>
     <h3>Moon bonus</h3><p>8 harvests of 5 picks. Each good mushroom lights a glow patch on its sprout. A mushroom that grows on a lit patch is multiplied by it, and the patch goes up a step: ×2, ×3, ×5, ×10, ×25, ×50, ×100. Lit sprouts are more likely to grow again. Poison rots only that harvest's basket; the bonus goes on. FULL MOON: all 15 patches start at ×5, 7 harvests.</p>
-    <h3>Rain bonus</h3><p>5 harvests of 5 picks. Rain falls on the garden and every good mushroom grows in it: its value is multiplied by ×2, ×3 or ×5. There are no wilted mushrooms in the rain. The red cap still doubles the basket. Poison rots only that harvest's basket; the bonus goes on. Buy it for 50× the bet, or find a rain cloud in the garden.</p>
+    <h3>Rain bonus</h3><p>5 harvests of 5 picks. Rain falls on the garden and every good mushroom grows in it: its value is multiplied by ×2, ×3 or ×5. There are no wilted mushrooms in the rain. The red cap still doubles the basket. Poison rots only that harvest's basket; the bonus goes on. Start it for 50× the play amount, or find a rain cloud in the garden.</p>
     <p>The maximum win is 10,000× the play amount. The result of every round is decided by the game server before it is shown.</p>`;
 
   LZ.boot({
-    id: 'glowcap', title: 'Glowcap', tagline: 'A night garden of glowing mushrooms.', rtp: '96.30', layout: 'bar', shell: 2, celebrate: false,
-    logo: '<img src="assets/logo.webp" alt="GLOWCAP">',
-    modeGroupLabel: 'Basket',
+    id: 'glowcap', title: 'Toxic Shroom', tagline: 'A night garden of glowing mushrooms, with rotten ones hiding among them.', rtp: '96.30', layout: 'bar', shell: 2, celebrate: false,
+    logo: '<img src="assets/logo.webp" alt="TOXIC SHROOM">',
+    modeGroupLabel: 'Basket and rotten',
     modes: [
-      { name: 'nibble', label: 'POUCH', note: '3 picks', cost: 1, maxWin: 10000 },
-      { name: 'forage', label: 'BASKET', note: '5 picks', cost: 1, maxWin: 10000 },
-      { name: 'feast', label: 'CART', note: '8 picks', cost: 1, maxWin: 10000 },
-      { name: 'moon', kind: 'feature', label: 'MOON', cost: 100, maxWin: 10000, blurb: 'The moon rises: 8 harvests of 5 picks, with glow patches that multiply.', confirmTitle: 'Buy the MOON bonus?', confirmLabel: 'Buy' },
-      { name: 'fullmoon', kind: 'feature', label: 'FULL MOON', cost: 400, maxWin: 10000, blurb: 'All 15 glow patches start at ×5. 7 harvests of 5 picks.', confirmTitle: 'Buy the FULL MOON bonus?', confirmLabel: 'Buy' },
-      { name: 'rain', kind: 'feature', label: 'RAIN', cost: 50, maxWin: 10000, blurb: 'Rain falls: 5 harvests of 5 picks. Every mushroom grows ×2, ×3 or ×5. No wilted mushrooms.', confirmTitle: 'Buy the RAIN bonus?', confirmLabel: 'Buy' }
+      ...[['nibble', 'POUCH', 3], ['forage', 'BASKET', 5], ['feast', 'CART', 8]].flatMap(([b, l, p]) => [1, 2, 3, 4, 5].map(n => ({ name: b + n, label: l + ' · ' + n + ' ROTTEN', note: p + ' picks', cost: 1, maxWin: 10000 }))),
+      { name: 'moon', kind: 'feature', label: 'MOON', cost: 100, maxWin: 10000, blurb: 'The moon rises: 8 harvests of 5 picks, with glow patches that multiply.', confirmTitle: 'Start the MOON bonus?', confirmLabel: 'Start' },
+      { name: 'fullmoon', kind: 'feature', label: 'FULL MOON', cost: 400, maxWin: 10000, blurb: 'All 15 glow patches start at ×5. 7 harvests of 5 picks.', confirmTitle: 'Start the FULL MOON bonus?', confirmLabel: 'Start' },
+      { name: 'rain', kind: 'feature', label: 'RAIN', cost: 50, maxWin: 10000, blurb: 'Rain falls: 5 harvests of 5 picks. Every mushroom grows ×2, ×3 or ×5. No wilted mushrooms.', confirmTitle: 'Start the RAIN bonus?', confirmLabel: 'Start' }
     ],
     introCards: [
       { title: 'PICK YOUR BASKET', text: 'Pouch, basket or cart: 3, 5 or 8 picks.' },
@@ -384,8 +437,8 @@
       const tick = () => { shown += (goal - shown) * .12; setLoad(Math.min(.92, shown)); if (shown < .91) requestAnimationFrame(tick); };
       requestAnimationFrame(tick);
       await scene.load(p => { goal = p * .92; });
-      if (!$('#lzModes .on, #lzModes [aria-pressed="true"]') || api.mode === 'nibble') { const b = $('#lzModes button[data-mode="forage"]'); if (b) b.click(); }
-      scene.setContainer(api.mode, true); markMode(api.mode);
+      if (!$('#lzModes .on, #lzModes [aria-pressed="true"]') || api.mode === 'nibble1') pickMode('forage', 3);
+      scene.setContainer(basketOf(api.mode), true); markMode(api.mode);
     },
     reset() { busy = false; document.body.classList.remove('gc-busy', 'gc-in-bonus'); if (scene) scene.reset(true); },
     onStart() {
@@ -396,7 +449,7 @@
       if (scene.introOn) { emit('click'); scene.introExit(); }
     },
     onSound(on) { snd('wake'); },
-    onMode(m) { markMode(m); if (scene) scene.setContainer(m); emit('pickBasket', { mode: m }); }
+    onMode(m) { markMode(m); if (scene) scene.setContainer(basketOf(m)); emit('pickBasket', { mode: m }); }
   });
   bar = LZ.Bar.attachShell({
     accent: '#FFD36B', oneRow: 640, onLayout: layoutAll,

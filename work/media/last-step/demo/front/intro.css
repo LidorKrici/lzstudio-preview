@@ -2,7 +2,6 @@
 /* 2026-11-26 "the map in the dark", replaced the same evening by "the torch in the dark" (the user: did not like the
  * map, and the three cards were lame): the monkey's torch lights the temple, the light runs along the bridge while the
  * game loads (game.js introTorch), paper notes explain the game, the temple lights up when ready, PLAY dives in. */
-@font-face { font-family: "Patrick Hand"; src: url("fonts/patrickhand.ttf") format("truetype"); font-display: swap; }
 .lz-app[data-game="last-step"] ~ .lz-intro, #lzIntro { background: #040302; overflow: hidden; }
 /* the lit temple, covering the screen (placed by game.js) */
 #lzIntro .ls-tscene { position: absolute; z-index: 0; pointer-events: none; will-change: transform; }
@@ -63,14 +62,14 @@
 @keyframes ls-march { to { stroke-dashoffset: -26; } }
 #lzIntro .ls-note {
   position: absolute; z-index: 1; width: clamp(150px, 17vw, 250px); padding: .6em .85em .7em; box-sizing: border-box; pointer-events: none;
-  font: 400 clamp(14px, 1.45vw, 21px)/1.12 "Patrick Hand", "Jost", sans-serif; color: #3A2410; text-align: center;
+  font: 400 clamp(14px, 1.45vw, 21px)/1.12 "Barlow Semi Condensed", "Barlow Semi Condensed", sans-serif; color: #3A2410; text-align: center;
   background: radial-gradient(ellipse at 30% 20%, rgba(255, 255, 255, .35), rgba(255, 255, 255, 0) 60%), linear-gradient(170deg, #F3E2B8 0%, #E6CC92 60%, #D2B072 100%);
   box-shadow: 0 8px 18px rgba(0, 0, 0, .55), inset 0 0 14px rgba(120, 80, 30, .35);
   clip-path: polygon(0 3%, 9% 0, 22% 2%, 40% 0, 58% 2%, 76% 0, 91% 2%, 100% 0, 99% 30%, 100% 62%, 98% 100%, 80% 97%, 61% 100%, 42% 98%, 24% 100%, 7% 98%, 0 100%, 1% 68%, 0 35%);
   opacity: 0; scale: .5; rotate: var(--r, 0deg); transition: opacity .3s, scale .5s cubic-bezier(.3, 1.6, .5, 1);
 }
 #lzIntro .ls-note.on { opacity: 1; scale: 1; }
-#lzIntro .ls-note b { display: block; margin-bottom: .2em; font: 400 1.02em/1.05 "Limelight", serif; letter-spacing: .05em; color: #6B3810; }
+#lzIntro .ls-note b { display: block; margin-bottom: .2em; font: 400 1.02em/1.05 "Cinzel", serif; letter-spacing: .05em; color: #6B3810; }
 #lzIntro .ls-note span { display: block; }
 #lzIntro.ls-dive :is(.ls-note, .ls-narrows) { opacity: 0; transition: opacity .15s; }
 /* the band between the name and PLAY; the light is the loading bar, so the shell's bar is not shown */
@@ -96,7 +95,7 @@
 }
 @keyframes ls-fan-pulse { 0%, 100% { opacity: .18; transform: translateX(-50%) scale(1); } 50% { opacity: .3; transform: translateX(-50%) scale(1.04); } }
 #lzIntro .ls-logo {
-  display: block; font: 400 clamp(44px, 14vh, 136px)/.95 "Limelight", serif; letter-spacing: .07em; white-space: nowrap;
+  display: block; font: 400 clamp(44px, 14vh, 136px)/.95 "Cinzel", serif; letter-spacing: .07em; white-space: nowrap;
   background: linear-gradient(180deg, #FFF6CF 0%, #FFE08A 30%, #E9B949 48%, #A8701A 52%, #F2C95C 70%, #FFE9A6 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 3px 0 #2E1C05) drop-shadow(0 0 2px #2E1C05) drop-shadow(0 8px 26px rgba(255, 190, 80, .4));
@@ -105,7 +104,7 @@
 @keyframes ls-logo-in { from { transform: scale(.7) translateY(10px); opacity: 0; letter-spacing: .3em; } to { transform: none; opacity: 1; } }
 #lzIntro .lz-intro-tag {
   display: flex; align-items: center; gap: 14px; max-width: none; margin-top: clamp(-4px, -.4vh, 0px);
-  font: 500 clamp(12px, 2vh, 17px)/1.3 "Jost", sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #E7D9AE;
+  font: 500 clamp(12px, 2vh, 17px)/1.3 "Barlow Semi Condensed", sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #E7D9AE;
   text-shadow: 0 2px 6px rgba(0, 0, 0, .8);
 }
 #lzIntro .lz-intro-tag::before, #lzIntro .lz-intro-tag::after { content: ""; flex: 0 0 clamp(30px, 6vw, 80px); height: 1px; background: linear-gradient(90deg, transparent, #E9B949); }
@@ -135,8 +134,8 @@
 #lzIntro .lz-intro-card:nth-child(2) .lz-ic-art img { animation-delay: -1.3s; }
 #lzIntro .lz-intro-card:nth-child(3) .lz-ic-art img { animation-delay: -2.6s; }
 @keyframes ls-float { 0%, 100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(-6px) rotate(1deg); } }
-#lzIntro .lz-intro-card b { font: 400 clamp(14px, 2.2vh, 19px)/1.1 "Limelight", serif; letter-spacing: .06em; color: #FFDA72; text-shadow: 0 2px 4px rgba(0, 0, 0, .6); }
-#lzIntro .lz-intro-card span { font: 400 clamp(12px, 1.75vh, 14.5px)/1.4 "Jost", sans-serif; color: #C9DAD2; }
+#lzIntro .lz-intro-card b { font: 400 clamp(14px, 2.2vh, 19px)/1.1 "Cinzel", serif; letter-spacing: .06em; color: #FFDA72; text-shadow: 0 2px 4px rgba(0, 0, 0, .6); }
+#lzIntro .lz-intro-card span { font: 400 clamp(12px, 1.75vh, 14.5px)/1.4 "Barlow Semi Condensed", sans-serif; color: #C9DAD2; }
 #lzIntro .lz-intro-in:has(.lz-intro-play:not(:disabled)) .lz-intro-load { opacity: 0; transition: opacity .4s; }
 #lzIntro .lz-intro-load { height: 5px; width: min(300px, 70%); background: rgba(0, 0, 0, .45); border: 1px solid rgba(233, 185, 73, .35); }
 #lzIntro .lz-intro-load i { background: linear-gradient(90deg, #A8701A, #FFE08A, #E9B949); box-shadow: 0 0 10px rgba(255, 210, 110, .7); }
@@ -144,7 +143,7 @@
   position: relative; overflow: hidden; min-width: clamp(200px, 22vw, 290px); height: clamp(44px, 8.5vh, 68px); padding: 0 40px;
   border: 2px solid #FFE49A; border-radius: 999px; color: #2a1804;
   background: radial-gradient(ellipse at 50% 20%, #FFF0B8 0%, #F3C95A 40%, #C68C2A 100%);
-  font: 400 clamp(18px, 3.4vh, 28px)/1 "Limelight", serif; letter-spacing: .14em;
+  font: 400 clamp(18px, 3.4vh, 28px)/1 "Cinzel", serif; letter-spacing: .14em;
   box-shadow: 0 0 0 4px rgba(5, 20, 17, .9), 0 0 0 6px #C9973A, 0 14px 30px rgba(0, 0, 0, .55), 0 0 40px rgba(255, 200, 90, .5);
   transition: transform .15s ease, filter .2s;
 }
@@ -188,7 +187,7 @@
   #lzIntro .lz-intro-in { width: min(900px, 100%, calc(100vw - 46vh)); }
 }
 /* the volatility rating and "don't show again" under PLAY (standard 8.3, 2026-11-28) */
-.ls-iopts { position: relative; z-index: 6; display: flex; align-items: center; justify-content: center; gap: 22px; flex-wrap: wrap; margin-top: 10px; font: 600 13px/1 "Jost", sans-serif; letter-spacing: .16em; color: #E9D49A; }
+.ls-iopts { position: relative; z-index: 6; display: flex; align-items: center; justify-content: center; gap: 22px; flex-wrap: wrap; margin-top: 10px; font: 600 13px/1 "Barlow Semi Condensed", sans-serif; letter-spacing: .16em; color: #E9D49A; }
 .ls-vol { display: inline-flex; align-items: center; gap: 8px; }
 .ls-vol b { font-weight: 700; }
 .ls-vpips { display: inline-flex; gap: 4px; }

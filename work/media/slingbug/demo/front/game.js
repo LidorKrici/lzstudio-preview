@@ -9,7 +9,17 @@
   const SEG = 430;               // world px per segment of sky
   const SX = 470;                // the slingshot's x (clear of the foreground poppy at a full pull)
   const START = SX + 260;        // where segment 0 begins
-  const MODES = ['hop', 'glide', 'fullsend'];
+  const MODES = ['hop', 'glide', 'fullsend'];   // the three pulls (notches)
+  // v4 (resubmission, 2026-12-05): the angle of the pull picks a lane of sky, 0 = flat, low over the flowers, to 4 = steep,
+  // up in the clouds. The book's mode is pull + lane (math/game.mjs modeName): 'glide' is the middle lane, 'glide1' the
+  // flowers, 'glide5' the clouds. Low lanes hold many small things, wasps and rain; high lanes fewer, bigger things and rings.
+  const LANES = ['FLOWERS', 'LOW', 'MIDDLE', 'HIGH', 'CLOUDS'];
+  const ANG = [0.02, 0.45];                      // the angle range of a pull (bindPull)
+  const modeFor = (n, a) => (a === 2 ? MODES[n] : MODES[n] + (a + 1));
+  const pullIx = m => MODES.indexOf(String(m).replace(/\d$/, ''));
+  const laneOf = m => (/\d$/.test(m) ? +String(m).slice(-1) - 1 : 2);
+  const laneFor = ang => Math.max(0, Math.min(4, Math.floor((ang - ANG[0]) / ((ANG[1] - ANG[0]) / 5))));
+  const angFor = a => ANG[0] + (a + 0.5) * (ANG[1] - ANG[0]) / 5;
   const NOTCH = [95, 175, 255];  // pull lengths of the three notches
   const MIN_W = 1150;            // the view is never narrower than this in world px (phones see more sky instead)
 
@@ -27,17 +37,25 @@
   const FL_R = { 3: [0.70, 0.95], 2: [0.45, 0.68], 1: [0.10, 0.40] };     // the books' heights of each floor
   const SILK_Y = GROUND - 175;                                             // where the strand is, in world y
   const bonusY = (f, y) => { const r = FL_R[f], t = clamp((y - r[0]) / (r[1] - r[0]), 0, 1); return lerp(FL_Y[f][0], FL_Y[f][1], t); };
-  let api, app, tex = {}, rootC, sky, far, mid, ground, fgL, fgR, world, itemsC, fxC, hudC, rig, planeC, sling = {}, tags = [];
+  let soil, api, app, tex = {}, rootC, sky, far, mid, ground, fgL, fgR, world, itemsC, fxC, hudC, rig, planeC, sling = {}, tags = [];
   const hud = {};
   let viewW = 1600, viewH = 900, padW = 0, oy = 0, scale = 1, cam = 0, camTarget = 0, night = false, fast = false;
-  let mode = 'glide', idleT = 0, pulling = null, armed = null, busyRound = false, rush = 1, skipCelebration = false;
+  let mode = 'glide', lane = 2, settingMode = false, rideHud = false, frogWait = null, idleT = 0, pulling = null, autoPull = 0, armed = null, busyRound = false, rush = 1, skipCelebration = false;
   const tweens = new Set();
   const snd = (fn, ...a) => { try { if (window.SBSound) window.SBSound[fn](...a); } catch (e) { /* sound never stops the game */ } };
   const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const ease = { out: t => 1 - (1 - t) ** 3, inOut: t => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2), back: t => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2, in: t => t * t * t };
 
   /* ---------- small engine helpers ---------- */
-  function spr(name, ax = 0.5, ay = 0.5) { const s = new PIX.Sprite(tex[name]); s.anchor.set(ax, ay); return s; }
+  function spr(name, ax = 0.5, ay = 0.5) { const s = new PIX.Sprite(tex[name] || PIX.Texture.EMPTY); s.anchor.set(ax, ay); return s; }
+  // v6: the art of the bonuses and the celebrations (front/assets-late.js) comes in the background after the start, so the
+  // first load stays light; whatever needs it waits for this (it is there long before a player gets that far)
+  let lateArt = Promise.resolve();
+  function loadLate() {
+    return new Promise(res => { const sc = document.createElement('script'); sc.src = 'assets-late.js'; sc.onerror = () => res();
+      sc.onload = async () => { try { await Promise.all(Object.entries(window.SB_ART_LATE || {}).map(async ([k, src]) => { const img = new Image(); img.src = src; await img.decode(); tex[k] = PIX.Texture.from(img); ART[k] = src; })); } catch (e) { /* the scenes fall back to plain text */ } res(); };
+      document.head.append(sc); });
+  }
   // tween(obj, { x: [from, to] | to }, ms, easeFn) -> Promise. Time follows TURBO through the shell's speed().
   function tween(o, props, ms, fn = ease.out) {
     const from = {}, to = {};
@@ -52,6 +70,9 @@
     });
   }
   const spd = () => (api && api.speed ? api.speed() : 1);
+  // v6: a clip is a picture-by-picture animation at 60 a second with its speed drawn in (tools/interp60.mjs). It plays at 1,
+  // or at 2 in TURBO (every second picture): any other rate holds one picture for one refresh and the next for two.
+  const vrate = () => (spd() < 0.75 ? 2 : 1);
   // (rush only slows a moment down now: standard 1.5 took the tap-to-hurry away)
   const wait = ms => (api ? api.sleep(ms / Math.max(1, rush)) : new Promise(r => setTimeout(r, ms / Math.max(1, rush))));
 
@@ -115,8 +136,8 @@
       }
       if (P.vid && P.vid !== v) P.vid.pause();
       P.vid = v; P.name = n; P.loop = !!o.loop; P.then = o.then || null; P.rate = o.rate || 1; P.fresh = true; P.on = true;
-      v.loop = P.loop; v.playbackRate = clamp(P.rate / spd(), 0.5, 4);
-      try { v.currentTime = o.at || 0; } catch (e) { /* not seekable yet */ }
+      v.loop = P.loop; v.playbackRate = vrate(); P.fi = -1;
+      try { v.currentTime = (o.at || 0) / (VID.clips[n].speed || 1); } catch (e) { /* not seekable yet */ }   // 'at' is a second of the source clip
       v.play().catch(() => {});
       return true;
     };
@@ -134,13 +155,15 @@
         }
       }
       const v = P.vid; if (!v) return;
-      v.playbackRate = clamp(P.rate / spd(), 0.5, 4);
+      v.playbackRate = vrate();
       if (!P.loop && (v.ended || v.currentTime >= VID.clips[P.name].dur - 0.05)) {
         const t = P.then; P.vid = null; P.on = false;            // the sprite keeps the last frame (the rest pose)
         if (t) P.play(t, { loop: true });
         return;
       }
-      if (v.readyState >= 2 && !v.seeking && (P.fresh || !v.paused)) {
+      const fi = Math.floor(v.currentTime * (VID.clips[P.name].fps || 24));       // on a 120 or 180 Hz screen the same picture is not uploaded twice (standard 9.4)
+      if (v.readyState >= 2 && !v.seeking && (P.fresh || (!v.paused && fi !== P.fi))) {
+        P.fi = fi;
         try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v); }
         catch (e) { vidBlocked = true; P.stop(); P.shown = false; sp.visible = false; return; }
         gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); texture.source.update();
@@ -149,7 +172,9 @@
     };
     return P;
   }
-  let glideV = null, standV = null, frogV = null, fxV = null, popV = null, vidRest = 0;
+  let glideV = null, standV = null, frogV = null, fxV = null, popV = null, guardV = null, queenV = null, waspV = null, vidRest = 0, landed = false;
+  // v6: the clock and sheets of the small animations (anim.js), and the living meadow (meadow.js)
+  let anim = null, meadow = null, heroVX = 0, heroX0 = 0, trailT = 0; const mdw = {};
   // the glide clip sits exactly where the rig's glider is (its box matched to the rig's box at rest)
   function fitGlide() {
     const G = glideV.G, sp = glideV.sp, k = rig.view.scale.x, vis = rig.view.visible;
@@ -163,10 +188,17 @@
   function glideFollows(move) {
     if (!glideV) return;
     // review v2: a fright that is already playing does not start over, and a landing settles her back into the glide
-    if (move === 'flinch') { if (!(glideV.acting() && glideV.name === 'pilot-scared')) glideV.play('pilot-scared', { rate: 1.45, then: 'pilot-fly' }); }
-    else if (move === 'land' || move === 'rest') { if (glideV.name !== 'pilot-fly') glideV.play('pilot-fly', { loop: true }); }
+    if (move === 'flinch') { if (!(glideV.acting() && (glideV.name === 'pilot-scared' || glideV.name === 'pilot-duck'))) glideV.play('pilot-scared', { rate: 1.45, then: 'pilot-fly' }); }
+    // v4: she ducks flat on the leaf under a sparrow (a drawn clip, from just before the duck)
+    else if (move === 'duck') { if (glideV.ready('pilot-duck')) glideV.play('pilot-duck', { rate: 1.7, at: 1.1, then: 'pilot-fly' }); else glideV.play('pilot-scared', { rate: 1.45, then: 'pilot-fly' }); }
+    // v4: the touchdown: the glider folds into a leaf sled under the dust, she slides and waves (no jump between two shapes);
+    // she stays on the sled until the next round
+    else if (move === 'land') { if (glideV.ready('pilot-land')) { glideV.play('pilot-land', { rate: 1.15, at: 1.45 }); landed = true; } else if (glideV.name !== 'pilot-fly') glideV.play('pilot-fly', { loop: true }); }
+    else if (move === 'rest') { if (landed) return; const nm = glideV.ready('pilot-idle') ? 'pilot-idle' : 'pilot-fly'; if (glideV.name !== nm) glideV.play(nm, { loop: true }); }
+    // v6: pulled back she ducks, squints and trembles (her own clip); it loops for as long as she is held
+    else if (move === 'pull') { if (glideV.ready('pilot-brace') && glideV.name !== 'pilot-brace') glideV.play('pilot-brace', { loop: true }); }
     else if (move === 'grab') { if (!glideV.acting()) glideV.play('pilot-cheer', { rate: 1.6, then: 'pilot-fly' }); }
-    else if (move !== 'blink' && !glideV.acting() && glideV.name !== 'pilot-fly') glideV.play('pilot-fly', { loop: true });
+    else if (move !== 'blink' && !glideV.acting() && glideV.name !== 'pilot-fly') { landed = false; glideV.play('pilot-fly', { loop: true }); }
   }
   // the stand clip on her feet: feet at (x, y) in the parent, the figure fig px tall
   function standAt(parent, x, y, fig) {
@@ -223,15 +255,30 @@
     for (let k = 0; k < 70; k++) { const t = spr('fx-spark'); t.blendMode = 'add'; t.tint = k % 3 ? 0xdfe8ff : 0xffe7a0; t.scale.set(0.03 + Math.random() * 0.07);
       t.wx = Math.random(); t.wy = -760 - Math.random() * 1300; t.ph = Math.random() * 6.28; starsC.addChild(t); }
     [cloudsA, cloudsB, starsC].forEach(c => { c.visible = false; });
-    skyC.addChild(sky, nightSky);
+    mdw.clouds = new PIX.Container(); skyC.addChild(sky, nightSky, mdw.clouds);          // v6: single clouds that drift by themselves, far away like the sky
     near = strip(mirrorTexture('near'), 0.66);            // smaller giant plants: the meadow reads as further away
-    rootC.addChild(starsC, cloudsB, cloudsA, far, mid, ground, near);
-    world = new PIX.Container(); rootC.addChild(world);
+    // soil under the moss picture, in the colour of its bottom rows, so the meadow runs on under the floating bar
+    let soilC = 0x4b4a26;
+    try { const im = tex.ground.source.resource, cv = document.createElement('canvas'); cv.width = im.width; cv.height = 6;
+      const g2 = cv.getContext('2d'); g2.drawImage(im, 0, im.height - 6, im.width, 6, 0, 0, im.width, 6);
+      const d = g2.getImageData(0, 0, im.width, 6).data; let r = 0, gg = 0, bb = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { r += d[i]; gg += d[i + 1]; bb += d[i + 2]; n++; }
+      if (n) soilC = (Math.round(r / n) << 16) | (Math.round(gg / n) << 8) | Math.round(bb / n); } catch (e) { /* keep the default */ }
+    soil = new PIX.Graphics().rect(0, 0, 1, 1).fill({ color: soilC });
+    // v6: single plants that sway (meadow.js): a far row behind the moss, a row on the roots of the giant plants, and the low
+    // growth around the stump. Butterflies and drifting seeds fly between the plants and her.
+    mdw.back = new PIX.Container(); mdw.near = new PIX.Container(); mdw.life = new PIX.Container(); mdw.world = new PIX.Container(); mdw.bug = new PIX.Container();
+    rootC.addChild(starsC, cloudsB, cloudsA, far, mid, mdw.back, soil, ground, near, mdw.near, mdw.life);
+    world = new PIX.Container(); rootC.addChild(world); world.addChild(mdw.world, mdw.bug);
+    if (window.SBMeadow && anim) { meadow = window.SBMeadow({ PIX, tex, GROUND, anim, clear: [SX - 250, SX + 280], bug: [SX + 235, GROUND + 30, 0.7], still: () => api.reduced }); meadow.build(mdw); }
     // the slingshot: back prong, band behind, the glider, band in front, front prong
     sling.back = spr('sling-back', 0.5, 1); sling.back.scale.set(1.05); sling.back.x = SX - 40; sling.back.y = GROUND + 58;
     sling.front = spr('sling-front', 0.5, 1); sling.front.scale.set(1.05); sling.front.x = SX + 80; sling.front.y = GROUND + 58;
     sling.bandB = spr('band', 0, 0.5); sling.bandF = spr('band', 0, 0.5);
-    sling.pouch = spr('pouch', 0.5, 0.5); sling.pouch.scale.set(0.8);
+    sling.pouch = spr('pouch', 0.5, 0.5); sling.pouch.scale.set(POUCH_K);
+    // the near lip of the pouch (its lower part) is drawn again over her: she lies in the cup, not on it
+    { const t = tex.pouch, f = t.frame, cut = 0.5; sling.lip = new PIX.Sprite(new PIX.Texture({ source: t.source, frame: new PIX.Rectangle(f.x, f.y + f.height * cut, f.width, f.height * (1 - cut)) }));
+      sling.lip.anchor.set(0.5, (0.5 - cut) / (1 - cut)); sling.lip.scale.set(POUCH_K); }
     // prong tips (where the band is tied), in world px
     // where the band is tied: the top of each prong, measured on the drawings (sling-back's branch at 24% of its width,
     // sling-front's at 55%; both 420 px tall at scale 1.05, anchored at the bottom middle)
@@ -241,7 +288,7 @@
     sling.rest = { x: (sling.tipB.x + sling.tipF.x) / 2, y: sling.tipB.y + 115 };
     itemsC = new PIX.Container();
     planeC = new PIX.Container();
-    if (/[?&]probe\b/.test(location.search)) window.__sb = { planeC, get sling() { return sling; }, loadClips: () => vidLoadAll(), get frogV() { return frogV; }, get fxC() { return fxC; } };   // QA probe only (tools/probe-motion.mjs)
+    if (/[?&]probe\b/.test(location.search)) window.__sb = { planeC, world, get sling() { return sling; }, loadClips: () => vidLoadAll(), get frogV() { return frogV; }, get fxC() { return fxC; } };   // QA probe only (tools/probe-motion.mjs)
     // no face drawn over her own head (Lidor 2026-11-27: the pieces do not sit together, two heads showed): the head slot is left out
     const RD = JSON.parse(JSON.stringify(window.SB_RIG)); RD.slots = RD.slots.filter(sl => sl.name !== 'head');
     for (const an of Object.values(RD.animations)) if (an.slots) delete an.slots.head;
@@ -250,11 +297,12 @@
     rig.view.scale.set(0.5); planeC.addChild(rig.view);
     window.LZRig.attach(app.ticker, rig);
     rig.play('rest', { loop: true });
-    glideV = vidPlayer('glide'); standV = vidPlayer('stand'); frogV = vidPlayer('frog');   // the two burst clips are off (2026-11-28): their seeds flew past the clip's frame and showed a cut box
-    if (glideV) { planeC.addChild(glideV.sp); const rp = rig.play.bind(rig); rig.play = (m, o) => { const r = rp(m, o); glideFollows(m); return r; }; }
-    vidLoadAll(['pilot-fly']);
+    glideV = vidPlayer('glide'); standV = vidPlayer('stand'); frogV = vidPlayer('frog'); guardV = vidPlayer('guard'); queenV = vidPlayer('queen'); waspV = vidPlayer('wasp');   // the two burst clips are off (2026-11-28): their seeds flew past the clip's frame and showed a cut box
+    if (glideV) { planeC.addChild(glideV.sp); const rp = rig.play.bind(rig); rig.play = (m, o) => { const r = rp(m === 'duck' ? 'flinch' : m, o); glideFollows(m); return r; }; }
+    vidLoadAll(['pilot-idle', 'pilot-fly', 'pilot-brace']);            // what the first screen and the first pull need; the rest after round 1
     fxC = new PIX.Container();
-    world.addChild(sling.back, sling.bandB, itemsC, sling.pouch, sling.bandF, sling.front, planeC, fxC);
+    // Lidor 4.12 "the bands do not sit on her": she sits in the leather pouch, the pouch and the front band are drawn over her
+    world.addChild(sling.back, sling.bandB, itemsC, sling.front, sling.pouch, planeC, sling.lip, sling.bandF, fxC);
     // the three notches as leaf tags above the sling
     MODES.forEach((m, i) => {
       const t = spr('tag-' + m, 0.5, 1); t.scale.set(0.5); t.x = SX - 200 + i * 160; t.y = sling.tipB.y - 90; t.mode = m; t.base = 0.5;
@@ -276,11 +324,14 @@
     const w = app.screen.width, h = app.screen.height;          // CSS px (renderer.width is already CSS px in PixiJS 8)
     // the board fills the window and the bar floats over its bottom edge (review v1: 'a thin strip over a full-screen game'):
     // the world's ground line sits a little above the bar, and the ground picture carries on under it
-    const pnl = document.getElementById('lzPanel'), ph = pnl ? pnl.getBoundingClientRect().height : 0;
-    // upright phones: the win plate floats just above the bar, so the ground line goes above it too (it no longer covers the slingshot)
-    const pad = Math.round(ph * 0.55) + (h > w ? 52 : 0);
+    // the shared bar (2026-12-04) sits under the stage, not over it: the ground line can go right down to the stage's edge
+    const shared = document.body.classList.contains('lzb-shell');
+    const pnl = document.getElementById('lzPanel'), ph = !shared && pnl ? pnl.getBoundingClientRect().height : 0;
+    const strip = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lzb-strip')) || 84;
+    const pad = shared ? Math.round(strip * 0.8) : Math.round(ph * 0.55) + (h > w ? 52 : 0);
     // Lidor 28.11: "it is seen too close, it is confusing": the camera stands further back (more meadow and sky in view)
-    scale = h > w ? Math.min((h - pad) / 900, w / MIN_W) : Math.min((h - pad) / 1120, w / (MIN_W * 1.22));   // the phone is far already
+    // v6: an upright phone stands closer (980 world px across, not 1150): the sling and the beetle were small under a lot of empty sky
+    scale = h > w ? Math.min((h - pad) / 900, w / 980) : Math.min((h - pad) / 1120, w / (MIN_W * 1.22));
     viewW = w / scale; viewH = h / scale; padW = pad / scale; oy = viewH - 900 - padW;
     rootC.scale.set(scale); rootC.y = oy * scale;                // ground stays above the bar; extra height is sky
     skyC.scale.set(scale); skyC.y = oy * scale;
@@ -293,14 +344,26 @@
     cloudsA.fit(viewW); cloudsA.y = -560; cloudsB.fit(viewW); cloudsB.y = -160;
     far.fit(viewW); far.y = GROUND - tex.far.height + 120;
     mid.fit(viewW); mid.y = GROUND - tex.mid.height * 0.42 + 40;
-    ground.fit(viewW); ground.y = GROUND - 92;          // the moss covers the gap low in the plant row (the far haze showed through as a pale line)
+    ground.fit(viewW); ground.y = GROUND - 92;
+    soil.x = -200; soil.y = ground.y + tex.ground.height * 0.5; soil.scale.set(viewW + 400, 2000);          // the moss covers the gap low in the plant row (the far haze showed through as a pale line)
     fgPieces.forEach(p => { p.scale.set(p.k); p.y = 900 + 60; });
     near.fit(viewW); near.y = GROUND - tex.near.height * 0.66 + 24;   // its roots on the moss line, where the stump stands
     hudC.scale.set(scale); hudC.x = 0; hudC.y = 0;
     // on a narrow screen the pull tags and the night buttons take the top corners: the dew drop goes under them
     const narrow = viewW * scale < 620, by = narrow ? Math.max(92, 250 / scale) : 92;
+    hudBy = by; if (!rideHud) hudHome();
+    if (meadow) meadow.layout(viewW);
+  }
+  let hudBy = 92;
+  function hudHome() {
+    const by = hudBy;
     hud.bubble.x = viewW / 2; hud.bubble.y = by; hud.num.x = viewW / 2; hud.num.y = by + 2;
     hud.tail.x = viewW / 2 + 230; hud.tail.y = by + 2; hud.wings.x = viewW / 2; hud.wings.y = by + 86;
+  }
+  function hudRide(on) {
+    rideHud = on;
+    if (on) { hud.bubble.visible = false; const q = scr(planeC.x, planeC.y); hud.num.x = clamp(q.x, 170, viewW - 170); hud.num.y = clamp(q.y - 175, 120, viewH - padW - 60); }
+    else hudHome();
   }
 
   /* ---------- the slingshot ---------- */
@@ -308,18 +371,30 @@
     const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy);
     s.x = from.x; s.y = from.y; s.rotation = Math.atan2(dy, dx); s.scale.set(len / 640, bandK);
   }
-  function drawSling(p) {
-    band(sling.bandB, sling.tipB, p); band(sling.bandF, sling.tipF, p);
-
-    sling.pouch.x = p.x; sling.pouch.y = p.y; sling.pouch.rotation = Math.atan2(sling.tipF.y - sling.tipB.y, sling.tipF.x - sling.tipB.x) * 0.3;
+  // where the pouch holds her, in the glider's own space: under her body, so she sits in it like a hammock
+  const SEAT = { x: 10, y: 135 }, POUCH_K = 1.6;
+  function seatAt(px, py, r) { const c = Math.cos(r), sn = Math.sin(r); return { x: px + SEAT.x * c - SEAT.y * sn, y: py + SEAT.x * sn + SEAT.y * c }; }
+  const restSeat = () => seatAt(sling.rest.x + 14, sling.rest.y - 18, -0.12);
+  // the pouch opens toward the fork; each band is tied to one of its two brass rings
+  function drawSling(s) {
+    const P = sling.pouch, mx = (sling.tipB.x + sling.tipF.x) / 2, my = (sling.tipB.y + sling.tipF.y) / 2;
+    const r = Math.atan2(my - s.y, mx - s.x) + Math.PI / 2, c = Math.cos(r), sn = Math.sin(r), k = P.scale.x;
+    P.x = sling.lip.x = s.x; P.y = sling.lip.y = s.y; P.rotation = sling.lip.rotation = r;
+    const ring = lx => ({ x: s.x + lx * k * c + 24 * k * sn, y: s.y + lx * k * sn - 24 * k * c });
+    let a = ring(-65), b = ring(65);
+    if (Math.hypot(b.x - sling.tipB.x, b.y - sling.tipB.y) < Math.hypot(a.x - sling.tipB.x, a.y - sling.tipB.y)) [a, b] = [b, a];
+    band(sling.bandB, sling.tipB, a); band(sling.bandF, sling.tipF, b);
   }
-  function placePlaneInSling(p = sling.rest) {
-    planeC.x = p.x + 14; planeC.y = p.y - 18; planeC.rotation = -0.12;   // leaning back into the pull, ready
-    drawSling(p);
+  function placePlaneInSling(p = sling.rest, r = -0.12) {
+    planeC.x = p.x + 14; planeC.y = p.y - 18; planeC.rotation = r;   // leaning back into the pull, ready
+    drawSling(seatAt(planeC.x, planeC.y, r));
   }
   function setTags(active) {
-    tags.forEach(t => { const on = t.mode === active; t.alpha = on ? 1 : 0.55; t.tint = on ? 0xffffff : 0xd8d8c8; t.scale.set(t.base * (on ? 1.12 : 1)); });
-    gaugeShow(MODES.indexOf(active));
+    const pm = MODES[pullIx(active)];
+    document.querySelectorAll('#lzModes button').forEach(b => b.classList.toggle('sb-on', b.dataset.mode === pm));
+    laneShow(laneOf(active));
+    tags.forEach(t => { const on = t.mode === pm; t.alpha = on ? 1 : 0.55; t.tint = on ? 0xffffff : 0xd8d8c8; t.scale.set(t.base * (on ? 1.12 : 1)); });
+    gaugeShow(pullIx(active));
   }
   // the pull gauge: a notch on the line she is pulled along, for each strength
   const PULL = [
@@ -329,41 +404,70 @@
     { name: 'FULL SEND', line: 'RISKY · MAX 10,000x', tint: 0xff6a4d, band: 0xb85a3c, k: 0.5 },
   ];
   let gauge = null, gaugeSel = -1;
-  // a power meter in the sky over the sling: three rows, the strongest on top, each with its name, risk and highest win
-  const notchAt = n => ({ x: sling.rest.x - 150, y: sling.tipB.y - 110 - n * 92 });
-  function gaugeBuild() {
-    gauge = new PIX.Container(); world.addChild(gauge);
-    PULL.forEach((P, n) => {
-      const c = new PIX.Container(), q = notchAt(n); c.x = q.x; c.y = q.y; c.n = n;
-      const dot = spr('pollen'); dot.scale.set(0.36); dot.tint = P.tint; c.addChild(dot); c.dot = dot;
-      const t1 = textSprite(P.name, 40); t1.anchor.set(0, 1); t1.x = 40; t1.y = 6; t1.tint = P.tint; c.addChild(t1);
-      const t2 = textSprite(P.line, 26); t2.anchor.set(0, 0); t2.x = 42; t2.y = 6; c.addChild(t2);
-      gauge.addChild(c);
+  // The pull strength (Lidor 2026-12-04: "move it under the special prizes"): a leaf plate under the night features, in their
+  // language. Three cells, HOP, GLIDE and FULL SEND, lit up to the chosen one; its risk and highest win under them; a strip that
+  // charges as she is pulled. Tapping a cell picks it.
+  function gaugeBuild() {}
+  function meterBuild(col) {
+    const el = (t, c) => { const e = document.createElement(t); if (c) e.className = c; return e; };
+    const m = el('div', 'sb-meter'); m.setAttribute('role', 'group'); m.setAttribute('aria-label', 'Pull strength');
+    const cells = el('div', 'sb-meter-cells'); m.appendChild(cells);
+    const btns = PULL.map((P, n) => {
+      const bt = el('button', 'sb-cell sb-c' + n); bt.type = 'button'; bt.textContent = P.name; bt.setAttribute('aria-pressed', 'false');
+      bt.addEventListener('click', () => { if (api.busy || busyRound) return; if (n !== pullIx(mode)) { setMode(modeFor(n, lane)); snd('play', 'notch_click', { pitch: 1 + n * 0.12 }); }
+        // v6: in the tiny popout only the chosen pull is shown: a tap on it goes on to the next one
+        else if (window.matchMedia && window.matchMedia('(max-height: 260px) and (min-aspect-ratio: 1/1)').matches) { const nx = (n + 1) % 3; setMode(modeFor(nx, lane)); snd('play', 'notch_click', { pitch: 1 + nx * 0.12 }); } });
+      cells.appendChild(bt); return bt;
     });
-    // Lidor 28.11: "a meter of how hard you pull back": a stem that fills from HOP up to FULL SEND as she is pulled
-    const top = notchAt(2), bot = notchAt(0), x = top.x - 34, h = bot.y - top.y + 40;
-    const stem = spr('band', 0, 0.5); stem.rotation = -Math.PI / 2; stem.x = x; stem.y = bot.y + 20; stem.scale.set(h / 640, 0.55); stem.tint = 0x3a4b2c; stem.alpha = 0.6;
-    const fill = spr('band', 0, 0.5); fill.rotation = -Math.PI / 2; fill.x = x; fill.y = bot.y + 20; fill.scale.set(0.001, 0.55);
-    gauge.addChildAt(stem, 0); gauge.addChildAt(fill, 1); gauge.fill = fill; gauge.fillH = h;
+    const ch = el('i', 'sb-meter-charge'); cells.appendChild(ch);
+    const line = el('div', 'sb-meter-line'); m.appendChild(line);
+    // v4: the lane (the angle of the pull): five steps of sky, the flowers to the clouds. Pulling flatter or steeper picks
+    // one as she is pulled; a tap picks one for PLAY and autoplay
+    const lr = el('div', 'sb-lane'); lr.setAttribute('role', 'group'); lr.setAttribute('aria-label', 'Lane (the angle of the pull)');
+    const pips = LANES.map((L, a) => { const b = el('button', 'sb-pip sb-p' + a); b.type = 'button'; b.title = L; b.setAttribute('aria-label', L);
+      b.addEventListener('click', () => { if (api.busy || busyRound || a === lane) return; setMode(modeFor(Math.max(0, pullIx(mode)), a)); snd('play', 'notch_click', { pitch: 0.9 + a * 0.1 }); });
+      lr.appendChild(b); return b; });
+    const ll = el('span', 'sb-lane-name'); lr.appendChild(ll); m.appendChild(lr);
+    col.appendChild(m); gauge = { m, btns, ch, line, pips, ll };
+    if (gaugeSel >= 0) { const n = gaugeSel; gaugeSel = -1; gaugeShow(n); }
+    laneShow(lane);
   }
   function gaugePower(L) {        // L = how far she is pulled (world px); 0 at rest
-    if (!gauge || !gauge.fill) return;
-    const k = clamp((L - 24) / (NOTCH[2] + 15 - 24), 0, 1), n = L < (NOTCH[0] + NOTCH[1]) / 2 ? 0 : L < (NOTCH[1] + NOTCH[2]) / 2 ? 1 : 2;
-    gauge.fill.scale.x = Math.max(0.001, k * gauge.fillH / 640); gauge.fill.tint = PULL[Math.max(0, MODES.indexOf(mode))].tint;
+    if (!gauge) return;
+    gauge.ch.style.transform = 'scaleX(' + clamp((L - 24) / (NOTCH[2] + 15 - 24), 0, 1).toFixed(3) + ')';
   }
   function gaugeShow(n) {
-    if (!gauge) return;
-    gaugeSel = n;
-    gauge.children.forEach(c => { if (c.n === undefined) return; const on = c.n === n; c.alpha = on ? 1 : 0.5; c.scale.set(on ? 1.12 : 0.9); });
+    if (n < 0) return;
+    if (!gauge) { gaugeSel = n; if (sling.rest && !pulling && !busyRound) bandLook(n); return; }
+    const was = gaugeSel; gaugeSel = n;
+    gauge.btns.forEach((bt, j) => { bt.classList.toggle('lit', j <= n); bt.setAttribute('aria-pressed', j === n ? 'true' : 'false'); });
+    gauge.line.textContent = PULL[n].line; gauge.m.dataset.n = n;
+    if (was !== n && was >= 0 && !api.reduced) { gauge.m.classList.remove('pop'); void gauge.m.offsetWidth; gauge.m.classList.add('pop'); }
     if (!pulling && !busyRound) bandLook(n);
+  }
+  function laneShow(a) {
+    if (!gauge || !gauge.pips) return;
+    gauge.pips.forEach((p, j) => { p.classList.toggle('lit', j <= a); p.classList.toggle('on', j === a); p.setAttribute('aria-pressed', j === a ? 'true' : 'false'); });
+    gauge.ll.textContent = LANES[a];
+  }
+  // v4: while she is pulled, a dotted arc out of the sling shows the lane the angle points at, and that band of sky glows
+  // faintly (looks only: the lane is the book's mode, picked by the angle)
+  let aimG = null;
+  function aimShow(on) { if (aimG) aimG.visible = on; }
+  function aimDraw(n, a) {
+    if (!aimG) { aimG = new PIX.Container(); world.addChildAt(aimG, world.getChildIndex(itemsC)); for (let k = 0; k < 16; k++) aimG.addChild(spr('pollen')); }
+    aimG.visible = true;
+    const x0 = sling.rest.x + 30, y0 = sling.rest.y - 40, x2 = START + SEG * 2.6, y2 = skyY(laneH(n, a)), cx = x0 + (x2 - x0) * 0.35, cy = y2;
+    aimG.children.forEach((d, j) => { const k = j + 1, t = k / 17, u = 1 - t; d.x = u * u * x0 + 2 * u * t * cx + t * t * x2; d.y = u * u * y0 + 2 * u * t * cy + t * t * y2 + Math.sin(idleT * 5 + k) * 2.5;
+      d.scale.set(0.2 - k * 0.0072); d.alpha = 0.98 - t * 0.6; d.rotation = k * 0.7; });
   }
   // the band's look follows the strength: thin and green, amber, or thick and red
   function bandLook(n) {
     if (skyMode || n < 0) return;
     bandK = PULL[n].k; sling.bandB.tint = sling.bandF.tint = PULL[n].band;
-    if (!busyRound) drawSling(pulling && pulling.q ? pulling.q : sling.rest);
+    if (!busyRound) drawSling(seatAt(planeC.x, planeC.y, planeC.rotation));
   }
-  const gaugeHit = p => { if (!gauge || !gauge.visible || gauge.alpha < 0.5) return -1; for (const c of gauge.children) if (p.x > c.x - 40 && p.x < c.x + 380 && Math.abs(p.y - c.y) < 42) return c.n; return -1; };
+  const gaugeHit = () => -1;                 // the cells are buttons now (meterBuild)
   // pull vector (from the rest point, pointing back and down) for a notch and an angle
   function pullPoint(notch, ang) { const L = NOTCH[notch]; return { x: sling.rest.x - Math.cos(ang) * L, y: sling.rest.y + Math.sin(ang) * L }; }
 
@@ -378,9 +482,9 @@
       if (api.busy || !ready()) return;
       const p = toWorld(e);
       const hit = gaugeHit(p);
-      if (hit >= 0) { if (hit !== MODES.indexOf(mode)) { setMode(MODES[hit]); snd('play', 'notch_click', { pitch: 1 + hit * 0.12 }); } return; }
+      if (hit >= 0) { if (hit !== pullIx(mode)) { setMode(modeFor(hit, lane)); snd('play', 'notch_click', { pitch: 1 + hit * 0.12 }); } return; }
       if (Math.hypot(p.x - sling.rest.x, p.y - sling.rest.y) > 260) return;
-      pulling = { id: e.pointerId, notch: MODES.indexOf(mode), ang: 0.3 };
+      pulling = { id: e.pointerId, notch: pullIx(mode), ang: angFor(lane), lane };
       c.setPointerCapture(e.pointerId);
       rig.play('pull', { track: 1 }); snd('play', 'pull_stretch');
     });
@@ -388,85 +492,178 @@
       if (!pulling || e.pointerId !== pulling.id) return;
       const p = toWorld(e), dx = sling.rest.x - p.x, dy = p.y - sling.rest.y;
       const L = Math.hypot(dx, dy);
-      pulling.ang = clamp(Math.atan2(dy, Math.max(dx, 1)), 0.02, 0.45);   // she sits lower in the pouch now: a flatter pull keeps her out of the ground
+      pulling.ang = clamp(Math.atan2(dy, Math.max(dx, 1)), ANG[0], ANG[1]);   // she sits lower in the pouch now: a flatter pull keeps her out of the ground
       const n = L < (NOTCH[0] + NOTCH[1]) / 2 ? 0 : L < (NOTCH[1] + NOTCH[2]) / 2 ? 1 : 2;
       const Lc = clamp(L, 24, NOTCH[2] + 15);                       // follows the finger, no jumps between notches
       pulling.L = Lc; gaugePower(Lc); const q = { x: sling.rest.x - Math.cos(pulling.ang) * Lc, y: sling.rest.y + Math.sin(pulling.ang) * Lc }; pulling.q = q;
       // the pull is only the feel: the pull is chosen on the leaves (Lidor 28.11), whatever the stretch
-      placePlaneInSling(q); planeC.rotation = -pulling.ang * 0.5;
+      placePlaneInSling(q, -pulling.ang * 0.5);
+      // v4: the angle picks the lane (the book's mode); a click as it passes from one lane to the next
+      const a = laneFor(pulling.ang);
+      if (a !== pulling.lane) { pulling.lane = a; laneShow(a); snd('play', 'notch_click', { pitch: 0.9 + a * 0.1, gain: 0.5 }); }
+      if (L > 30) aimDraw(Math.max(0, pulling.notch), a);
     });
     const up = e => {
       if (!pulling || e.pointerId !== pulling.id) return;
-      gaugePower(0);
+      gaugePower(0); aimShow(false);
       const p = pulling; pulling = null;
-      if (p.notch < 0) { rig.stop(1); placePlaneInSling(); return; }
-      armed = { notch: p.notch, ang: p.ang };
-      const btn = api.$('lzAction'); if (btn && !btn.disabled) btn.click(); else { armed = null; rig.stop(1); placePlaneInSling(); }
+      if (p.notch < 0) { rig.stop(1); placePlaneInSling(); laneShow(lane); glideFollows('rest'); return; }
+      { const nm = modeFor(p.notch, laneFor(p.ang)); if (nm !== mode) setMode(nm); }       // the play is sent with this lane
+      armed = { notch: p.notch, ang: p.ang, L: p.L };
+      const btn = api.$('lzAction'); if (btn && !btn.disabled) btn.click(); else { armed = null; rig.stop(1); placePlaneInSling(); glideFollows('rest'); }
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
   }
   const ready = () => { const b = api.$('lzAction'); return b && !b.disabled; };
   function setMode(m) {
-    mode = m; setTags(m);
+    mode = m; lane = laneOf(m); setTags(m);
     const b = document.querySelector('#lzModes button[data-mode="' + m + '"]');
-    if (b && b.getAttribute('aria-pressed') !== 'true') b.click();
+    settingMode = true;
+    try { if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); } finally { settingMode = false; }
   }
 
   /* ---------- the flight: waypoints from the events ---------- */
+  // Lidor 2026-12-04: "land exactly on the grass": the plane's y that puts the bottom of her body on the moss line
+  let bellyOff = null;
+  function landY() {
+    if (bellyOff === null) { const v = rig.view.visible; rig.view.visible = true; const b = rig.view.getLocalBounds(); rig.view.visible = v;
+      bellyOff = rig.view.y + (b.y + b.height) * rig.view.scale.y; }
+    return GROUND + 100 - bellyOff;                       // the bounds carry clear pixels under her: measured on screen against the stump foot
+  }
   // Lidor 28.11: "let her fly a little higher, wander in the sky": the same 0..1 heights now reach far higher (the camera is further back)
-  const skyY = v => GROUND - 330 - v * 1080;            // Lidor 28.11: about twice as high; the camera rises with her            // 0 = just over the poppies, 1 = under the dew drop
+  const skyY = v => GROUND - 330 - v * 1600;            // Lidor 28.11: about twice as high; the camera rises with her            // 0 = just over the poppies, 1 = under the dew drop
   function catmull(p0, p1, p2, p3, t) {
     const t2 = t * t, t3 = t2 * t;
     return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
   }
   // Lidor 28.11: "higher with the stronger band": each pull flies in its own band of sky (HOP low, FULL SEND high). Looks only.
-  const LIFT = [[0, 0.5], [0.12, 0.78], [0.25, 1]];
-  function flightPlan(evs, ang, notch = 1) {
-    const [lo, hi] = LIFT[clamp(notch, 0, 2)], lift = y => lo + y * (hi - lo);
+  const CRUISE = [0.55, 0.75, 0.95];                       // the cruise height for HOP, GLIDE and FULL SEND (v3)
+  // v4: the lane's height: the flowers to the clouds, a little higher with a stronger pull
+  const laneH = (n, a) => clamp(0.3 + 0.16 * a + 0.05 * n, 0.28, 1.08);
+  function flightPlan(evs, ang, notch = 1, pw = 0.69, ln = 2) {
     const head = evs[0], segs = head.segs, at = {};
     for (const e of evs) if (Number.isInteger(e.i) && e.type !== 'end') (at[e.i] = at[e.i] || []).push(e);
     const end = evs.find(e => e.type === 'end') || { res: 'land', i: segs };
-    const launchV = clamp(0.45 + ang * 0.45, 0.5, 0.95);           // a steeper pull climbs higher; looks only
-    const pts = [{ x: planeC.x, y: planeC.y }];
     const last = end.res === 'land' || end.res === 'max' && end.i >= segs ? segs : end.i;
-    // Lidor 28.11: "it only goes down; let her suddenly rise after she is really close to the bottom". On a long flight she
-    // dives right down to the flowers once or twice, and a warm gust throws her back up. Only the look: the book already
-    // holds how long she flies. A dip goes where the stretch and the one after it are empty; the frog's stretch is low too.
-    const dips = new Set(), free = i => !(at[i] || []).some(e => e.y !== undefined);
-    const tryDip = c => { for (let d = 0; d < 4; d++) for (const i of [c + d, c - d]) if (i >= 2 && i < segs - 2 && free(i) && free(i + 1) && !dips.has(i - 1) && !dips.has(i + 1)) { dips.add(i); return; } };
-    if (segs >= 6) tryDip(Math.round(segs * 0.45));
-    if (segs >= 12) tryDip(Math.round(segs * 0.75));
-    let v = launchV;
-    for (let i = 0; i <= Math.min(last, segs - 1); i++) {
-      v += (0.4 - v) * (i ? 1.6 / Math.max(4, segs) : 0);                 // a slow sink, so the dives stand out
-      if (dips.has(i - 1)) v = 0.95;                                        // the gust
-      const ev = (at[i] || []).find(e => e.y !== undefined);
-      const bolt = (at[i] || []).some(e => e.type === 'bolt');
-      const y = dips.has(i) || bolt ? -0.02 : lift(ev ? ev.y : v);
-      pts.push({ x: START + (i + 0.5) * SEG, y: skyY(y), i, evs: at[i] || [], dip: dips.has(i), gust: dips.has(i - 1) });
+    const n = Math.min(last, segs - 1);
+    let boltI = -1; for (let i = 0; i <= n; i++) if ((at[i] || []).some(e => e.type === 'bolt')) { boltI = i; break; }
+    const H = laneH(clamp(notch, 0, 2), ln);                     // v4: the lane the angle picked (the book's mode)
+    const ss = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+    const ph = Math.random() * 6.28, wave = 7 + Math.random() * 3;
+    // one wide swoop on a long flight: she sinks right down to the flowers and a warm gust lifts her back (looks only)
+    const stopAt = boltI >= 0 ? boltI - 5 : n - 4;
+    // (4.12) the swoop goes where the sky is empty, so it never breaks up a run of catches
+    let dipI = -1;
+    if (n >= 10) { const ok = i => i >= 3 && i + 3 <= stopAt && [-2, -1, 0, 1, 2].every(d => !(at[i + d] || []).length);
+      const c = Math.round(n * 0.5); for (const d of [0, 1, -1, 2, -2, 3, -3]) if (ok(c + d)) { dipI = c + d; break; } }
+    // Lidor 4.12 "that where the player launches him matters (not really)": a steep pull throws him in a high arc that
+    // settles into the glide, a flat one skims him low over the flowers before he climbs; a longer stretch carries further
+    const A = (ang - 0.2) * 1.1 * (0.6 + 0.5 * pw), arcN = 3 + 2 * pw;
+    // Lidor 4.12 "he still flies too short" / "not slower": the same speed, a longer way. The throw carries him a segment
+    // before the first pick, he glides a segment more before he lands, and a short flight is spread over at least 12 segments
+    const lead = SEG, run = SEG, span = Math.max(SEG, SEG * 7 / Math.max(1, n + 1));   // v4 "fast loss, long win": a short flight stays short
+    const pts = [{ x: planeC.x, y: planeC.y }];
+    for (let i = 0; i <= n; i++) {
+      const climb = 1 - Math.pow(1 - Math.min(1, (i + 1) / 3), 2);                     // out of the sling, up to the cruise
+      let v = H * climb - 0.14 * H * (i / Math.max(1, n)) + 0.045 * Math.sin(ph + i * 6.28 / wave) * ss((i - 1) / 2);
+      if (i + 1 < arcN) v = Math.max(0.1, v + A * Math.sin(Math.PI * (i + 1) / arcN));
+      if (dipI >= 0 && Math.abs(i - dipI) < 3.5) v = lerp(v, 0.04, 0.5 * (1 + Math.cos(Math.PI * (i - dipI) / 3.5)));
+      if (boltI >= 0) v = lerp(v, -0.02, ss((i - (boltI - 4)) / 4));                // down to the frog in the grass
+      else if (end.res === 'land' && last >= segs) v = lerp(v, 0.02, ss((i - (n - 3.5)) / 3.5));   // down to the landing
+      pts.push({ x: START + lead + (i + 0.5) * span, y: skyY(v), i, evs: at[i] || [], dip: i === dipI, gust: i === dipI + 1 });
+    }
+    // Lidor 4.12 "for tension: sometimes she passes things and does not get them, sometimes she dives to them". Looks only:
+    // the book decides every pick, and a near miss is a decoy that is never in the book.
+    const free = i => i >= 2 && i <= stopAt && !(dipI >= 0 && Math.abs(i - dipI) <= 3), used = new Set();
+    const close = i => used.has(i - 1) || used.has(i) || used.has(i + 1);
+    let dives = 0, misses = 0;
+    for (let i = 2; i <= n && dives < 2; i++) {             // a dive down to a pick: she drops on it, then climbs back
+      if (!free(i) || close(i) || !(at[i] || []).some(e => e.type === 'item') || Math.random() > 0.5) continue;
+      const D = 230 + Math.random() * 90, k = i + 1;
+      pts[k].y += D; pts[k - 1].y += D * 0.28; if (pts[k + 1]) pts[k + 1].y += D * 0.28;
+      pts[k].swoop = true; used.add(i); dives++;
+    }
+    // Lidor 4.12 "a nice run of catches": picks close together are strung on a gentle wave (no slowing down: Lidor 4.12 "not slower")
+    const rich = i => (at[i] || []).some(e => e.type === 'item' || e.type === 'star' || e.type === 'ticket');
+    for (let i = 1, j = 0; i <= n; i++) {
+      if (!rich(i) || !free(i)) { if (!rich(i + 1)) j = 0; continue; }
+      if (rich(i - 1) || rich(i - 2) || rich(i + 1) || rich(i + 2)) { if (!pts[i + 1].swoop) pts[i + 1].y += (j % 2 ? 60 : -60); pts[i + 1].rich = true; j++; }
+    }
+    const KINDS = ['gem', 'gem', 'balloon', 'balloon', 'coin', 'gold'];
+    for (let i = 2; i <= n && misses < 2; i++) {            // a near miss: she bends toward it and passes just over or under it
+      if (!free(i) || close(i) || (at[i] || []).length || Math.random() > 0.45) continue;
+      const k = i + 1, side = Math.random() < 0.6 ? 1 : -1, y0 = pts[k].y;
+      pts[k].y += side * 45;
+      pts[k].decoy = { x: pts[k].x + (Math.random() - 0.5) * 80, y: y0 + (side > 0 ? 290 : -220), k: KINDS[Math.floor(Math.random() * KINDS.length)], side };
+      used.add(i); misses++;
+    }
+    // v3 (Lidor 5.12 "that he dodges things"): things that cut across her way and she slips past them. Looks only, never in
+    // the book: a sparrow darting across (she ducks under it or hops over it), an acorn dropping off a twig (she pulls up
+    // and it falls past just in front of her)
+    const want = n >= 14 ? 3 : n >= 8 ? 2 : n >= 5 ? 1 : 0;
+    let dodges = 0;
+    for (let tries = 0; tries < 40 && dodges < want; tries++) {
+      const i = 2 + Math.floor(Math.random() * Math.max(1, stopAt - 1));
+      if (i > stopAt || !free(i) || close(i) || (at[i] || []).length || pts[i + 1].decoy || pts[i + 1].swoop) continue;
+      const k = i + 1, y0 = pts[k].y, low = y0 > skyY(0.45);
+      const kind = Math.random() < 0.55 ? 'sparrow' : 'acorn', side = kind === 'acorn' ? -1 : low ? -1 : (Math.random() < 0.5 ? 1 : -1);
+      pts[k].dodge = { kind, side, x: pts[k].x, y: y0 };
+      pts[k].y += side * 150; pts[k - 1].y += side * 40; if (pts[k + 1]) pts[k + 1].y += side * 40;
+      used.add(i); dodges++;
     }
     if (end.res === 'land') {
-      pts.push({ x: START + segs * SEG + 120, y: GROUND - 205, touch: true });
+      pts.push({ x: START + lead + segs * span + run + 160, y: landY(), touch: true });
     }
     return { pts, end, segs };
   }
-  // a dive: climbs (from the band or the silk) to the top of the stars, then falls through the floors to the silk
+  // A night gust (v3, Lidor 5.12: "he goes down and up every time, it is lame"): one long flight where the wind carries
+  // her between the floors. The book gives every segment its floor (launch.fl); a change of floor is a long swoop, not a
+  // jump. Where nothing is taken she weaves inside her floor, and she leans toward the next floor before she gets there.
   function divePlan(evs, dv) {
     const head = evs[0], segs = head.segs, at = {};
+    const fl = head.fl || Array.from({ length: segs }, (_, i) => floorAt(dv.dive, i));
     for (const e of evs) if (Number.isInteger(e.i) && e.type !== 'end') (at[e.i] = at[e.i] || []).push(e);
     const end = evs.find(e => e.type === 'end') || { res: 'land', i: segs };
-    const d = dv.dive, top = FL_Y[3][1] - 140 * d, x0 = planeC.x, y0 = planeC.y, gap = SEG * 0.8;
-    const pts = [{ x: x0, y: y0 }, { x: x0 + 90, y: lerp(y0, top, 0.5) }, { x: x0 + 260, y: top }];
-    const nS = 2 + 2 * d, range = f => (f === 3 ? [0, nS] : f === 2 ? [nS, nS + 3] : [nS + 3, segs]);
     const last = end.res === 'land' || end.res === 'max' && end.i >= segs ? segs : end.i;
-    for (let i = 0; i <= Math.min(last, segs - 1); i++) {
-      const f = floorAt(d, i), r = range(f), hiY = f === 3 ? top : FL_Y[f][1];
-      const t = (i - r[0] + 0.5) / Math.max(1, r[1] - r[0]);
-      const ev = (at[i] || []).find(e => e.y !== undefined);
-      pts.push({ x: x0 + 260 + (i + 1) * gap, y: ev ? bonusY(f, ev.y) : lerp(hiY, FL_Y[f][0], t), i, evs: at[i] || [] });
+    const n = Math.min(last, segs - 1), gap = SEG * 0.8, x0 = planeC.x, y0 = planeC.y;
+    const inF = (f, t) => lerp(FL_Y[f][0], FL_Y[f][1], t);
+    const ph = Math.random() * 6.28;
+    const pts = [{ x: x0, y: y0 }];
+    let x = x0;
+    // out of the band (or the gust): up to the floor of the first segment
+    const yFirst = inF(fl[0], 0.5);
+    if (Math.abs(yFirst - y0) > 250) { x += 150; pts.push({ x, y: lerp(y0, yFirst, 0.55) }); x += 90; }
+    for (let i = 0; i <= n; i++) {
+      const f = fl[i], prev = i ? fl[i - 1] : f, next = i < n ? fl[i + 1] : f;
+      x += prev !== f ? gap * 1.55 : gap;
+      const it = (at[i] || []).find(e => typeof e.y === 'number');
+      let y;
+      if (it) y = bonusY(f, it.y);
+      else {
+        let t = 0.5 + 0.3 * Math.sin(ph + i * 1.7);
+        if (next > f) t = 0.92; else if (next < f) t = 0.08;               // she leans toward the floor she is going to
+        y = inF(f, t);
+      }
+      pts.push({ x, y, i, f, evs: at[i] || [], up: f > prev, down: f < prev });
     }
-    const lx = pts[pts.length - 1].x;
-    if (end.res === 'land') pts.push(dv.last ? { x: lx + 260, y: GROUND - 205, touch: true } : { x: lx + 240, y: SILK_Y });
+    // looks only: a night sparrow she slips past, on an empty segment that does not change floor
+    const dodges = [];
+    for (let i = 2; i < n - 1 && dodges.length < (n > 12 ? 2 : 1); i++) {
+      const k = pts.findIndex(p => p.i === i), p = pts[k];
+      if (!p || (at[i] || []).length || (at[i - 1] || []).length || (at[i + 1] || []).length || p.up || p.down || pts[k + 1]?.up || pts[k + 1]?.down || Math.random() > 0.3) continue;
+      if (dodges.some(j => Math.abs(j - i) < 4)) continue;
+      const side = Math.random() < 0.5 ? 1 : -1;
+      p.dodge = { kind: 'sparrow', side, x: p.x, y: p.y, night: true }; p.y += side * 150;
+      dodges.push(i);
+    }
+    const lp = pts[pts.length - 1];
+    if (end.res === 'land') {
+      if (dv.last) {                                                    // the end of the night: she glides down to the grass
+        let lx = lp.x;
+        for (let g = (lp.f || 1) - 1; g >= 1; g--) { lx += gap * 1.5; pts.push({ x: lx, y: inF(g, 0.45) }); }
+        pts.push({ x: lx + 300, y: landY(), touch: true });
+      } else pts.push({ x: lp.x + 240, y: lp.y + 40 });               // her swing runs out where she is; the next gust lifts her
+    }
     return { pts, end, segs };
   }
   // the spider-silk strand she bounces on: a mesh, so the middle sags under her while the stalks stay put
@@ -533,7 +730,7 @@
   }
   function setSky(on) {
     skyMode = on; const appEl = document.getElementById('lzApp'); if (appEl) appEl.classList.toggle('sb-bonus', on); [cloudsA, cloudsB, starsC].forEach(c => { c.visible = on; });
-    if (!on) { camYT = 0; skyMode = false; bandLook(MODES.indexOf(mode)); if (silkC) silkC.removeChildren().forEach(c => c.destroy()); silkNow = null; }
+    if (!on) { camYT = 0; skyMode = false; bandLook(pullIx(mode)); if (silkC) silkC.removeChildren().forEach(c => c.destroy()); silkNow = null; }
     floorHud();
   }
 
@@ -547,7 +744,7 @@
   // One clock for the whole flight. The old flight ran one tween per waypoint, and the first one eased out to a stop just
   // before the first item, then jumped to full speed (Lidor 27.11: "stutters and jumps a second before she hits something").
   let flight = null;
-  function flightDriver(pts, v) {
+  function flightDriver(pts, v, pw = 0.69) {
     const total = pts.length - 1, N = 24, S = [0], U = [0];
     let prev = pathAt(pts, 0);
     for (let j = 1; j <= total * N; j++) { const u = j / N, p = pathAt(pts, u); S.push(S[S.length - 1] + Math.hypot(p.x - prev.x, p.y - prev.y)); U.push(u); prev = p; }
@@ -555,14 +752,14 @@
     const uAt = d => { if (d >= len) return total; let lo = 0, hi = S.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m] <= d) lo = m; else hi = m; } return U[lo] + (U[hi] - U[lo]) * (d - S[lo]) / Math.max(1e-6, S[hi] - S[lo]); };
     const dr = { d: 0, u: 0, t: 0, k: 1, v, waits: [], step(dt) {
       this.t += dt;
-      const kick = 1 + 1.1 * Math.exp(-this.t / 260);                  // the sling's kick fades into the glide
+      const kick = 1 + (0.5 + 0.9 * pw) * Math.exp(-this.t / (200 + 160 * pw));   // the sling's kick fades into the glide; a longer stretch kicks harder
       this.d += v * this.k * kick * dt / spd();                       // TURBO speeds the clock like every tween
       this.u = uAt(this.d);
       if (this.d <= len) {
-        const p = pathAt(pts, this.u), q = pathAt(pts, Math.min(total, this.u + 0.05));
+        const p = pathAt(pts, this.u), q = pathAt(pts, Math.min(total, this.u + 0.2));
         planeC.x = p.x; planeC.y = p.y;
         const r = clamp(Math.atan2(q.y - p.y, Math.max(1, q.x - p.x)), -0.6, 0.5);
-        planeC.rotation = lerp(planeC.rotation, r * 0.6, 0.2);
+        planeC.rotation = lerp(planeC.rotation, r * 0.55, Math.min(1, dt / 120));
       } else {                                                         // past the last point: she glides on, level
         planeC.x = end.x + (this.d - len); planeC.y = end.y + Math.sin(this.t / 300) * 6; planeC.rotation *= 0.94;
       }
@@ -583,14 +780,38 @@
         let list = [];
         if (e.type === 'item') {
           if (e.k === 'coin') for (let c = 0; c < e.n; c++) { const q = pathAt(plan.pts, idx - 0.35 + c * (0.7 / Math.max(1, e.n - 1))); const s = spr('pollen'); s.scale.set(0.6); s.x = q.x; s.y = q.y - 30 * Math.sin(Math.PI * c / Math.max(1, e.n - 1)); list.push(s); }
-          else { const s = spr(ITEM[e.k]); s.scale.set(e.k === 'gold' ? 0.85 : 0.7); s.x = p.x; s.y = p.y - 8; list.push(s); }
-        } else if (e.type === 'star') { const s = spr('firefly'); s.scale.set(0.7); s.x = p.x; s.y = p.y - 6; list.push(s); }
+          else { const s = spr(ITEM[e.k]); s.scale.set(e.k === 'gold' ? 0.85 : 0.7); s.x = p.x; s.y = p.y - 8; if (e.k === 'gold') glint(s, 1.5); list.push(s); }
+        } else if (e.type === 'star') { const s = spr('firefly'); s.scale.set(0.7); s.x = p.x; s.y = p.y - 6; glint(s, 1.2); list.push(s); }
         else if (e.type === 'ticket') { const s = spr('wing'); s.scale.set(0.72); s.x = p.x; s.y = p.y - 6; list.push(s); }
+        else if (e.type === 'ring') { const s = spr('ring-' + e.x); s.scale.set((e.x === 5 ? 300 : e.x === 3 ? 250 : 210) / s.texture.height); s.x = p.x; s.y = p.y - 10; list.push(s); }
+        else if (e.type === 'queen') {                     // the queen bee (HONEY HEIST): her clip when it is ready, else her picture
+          let s;
+          if (queenV && queenV.ready('queen-fly')) { const G = queenV.G; s = queenV.sp; s.anchor.set((G.box[0] + G.box[2]) / 2 / G.w, (G.box[1] + G.box[3]) / 2 / G.h); s.scale.set(230 / (G.box[2] - G.box[0])); s.alpha = 1; queenV.play('queen-fly', { loop: true }); }
+          else { s = spr('queen'); s.scale.set(230 / s.texture.width); }
+          s.x = p.x + 40; s.y = p.y - 50; list.push(s);
+        }
         list.forEach(s => { s.ph = Math.random() * 6; s.by = s.y; itemsC.addChild(s); });
         if (list.length) out.push({ e, idx, list });
       }
+      if (p.decoy) {
+        const d = p.decoy, list = [];
+        if (d.k === 'coin') for (let c = 0; c < 3; c++) { const s = spr('pollen'); s.scale.set(0.6); s.x = d.x - 50 + c * 50; s.y = d.y - 18 * Math.sin(Math.PI * c / 2); list.push(s); }
+        else { const s = spr(ITEM[d.k]); s.scale.set(d.k === 'gold' ? 0.85 : 0.7); s.x = d.x; s.y = d.y; list.push(s); }
+        list.forEach(s => { s.ph = Math.random() * 6; s.by = s.y; s.decoy = d.side; itemsC.addChild(s); });
+        out.push({ e: { type: 'decoy' }, idx, list, decoy: d });
+      }
     });
     return out;
+  }
+
+  // v6: what is worth a lot waits inside a slow, turning glint (the drawn star of the effects sheet, in gold)
+  function glint(s, k) { if (api.reduced) return; const h = spr('fx-spark'); h.tint = 0xffd77a; h.alpha = 0.5; h.blendMode = 'add'; h.x = s.x; h.y = s.y; h.k = k; itemsC.addChild(h); s.halo = h; }
+  const glintOff = s => { const h = s && s.halo; if (!h) return; s.halo = null; if (!h.destroyed) tween(h, { alpha: 0 }, 160).then(() => { if (!h.destroyed) h.destroy(); }); };
+  // a near miss: the wake of her wings shoves the thing she did not get, it spins and drifts away behind her
+  function decoyMiss(it) {
+    snd('play', 'launch_whoosh', { pitch: 1.35, gain: 0.35 });
+    if (it.decoy.k === 'gold' && !api.reduced) rig.play('flinch', { track: 1 });
+    it.list.forEach((s, j) => { s.missed = true; s.wob = 1; tween(s, { wob: 0 }, 1100, ease.out); tween(s, { by: s.by + it.decoy.side * (60 + j * 12), x: s.x - 40 }, 900, ease.out); });
   }
 
   /* ---------- HUD: the dew-drop multiplier, the fireflies on the tail, the golden wings ---------- */
@@ -615,19 +836,31 @@
   }
 
   /* ---------- effects (drawn shapes, standard 4.5) ---------- */
+  // v6: the drawn bursts that play picture by picture (front/sprites.js): [sheet, width, lift]
+  const SHEET = { 'fx-pollen': ['fx-pollen', 220, 0], 'fx-seeds': ['fx-pollen', 200, 0], 'fx-splash': ['fx-dew', 250, -34], 'fx-chips': ['fx-dust', 190, -6] };
+  const fxPlay = (name, x, y, size, o) => (anim && anim.has(name) && !api.reduced ? anim.play(name, fxC, x, y, size, o) : null);
+  const dustAt = (x, k = 1) => fxPlay('fx-dust', x, GROUND + 8, 230 * k, { ay: 0.93, grow: 0.5, alpha: 0.92, flip: Math.random() < 0.5 });
   const PIECE = { 'fx-pollen': ['pollen', 0.16], 'fx-seeds': ['seed', 0.18], 'fx-splash': ['dew', 0.14], 'fx-spark': ['fx-spark', 0.12], 'fx-chips': ['acorn', 0.1], 'fx-shred': ['seed', 0.14] };
   function pieces(name, x, y, n, k, up = 1) {
     for (let j = 0; j < n; j++) {
-      const p = spr(name); p.scale.set(k * (0.6 + Math.random() * 0.8)); p.x = x; p.y = y; p.rotation = Math.random() * 6.28; fxC.addChild(p);
+      const p = spr(name); p.scale.set(k * (0.6 + Math.random() * 0.8)); if (name === 'fx-spark') p.tint = 0xffe08a; p.x = x; p.y = y; p.rotation = Math.random() * 6.28; fxC.addChild(p);
       const a = Math.random() * Math.PI * 2, sp = 0.25 + Math.random() * 0.45, vx = Math.cos(a) * sp, vy = Math.sin(a) * sp - 0.35 * up, vr = (Math.random() - 0.5) * 0.02;
-      const t = { a: 0, step(dt) { if (p.destroyed) { tweens.delete(t); return; } this.a += dt; p.x += vx * dt; p.y += (vy + 0.0009 * this.a) * dt; p.rotation += vr * dt; p.alpha = Math.max(0, 1 - this.a / 900); if (this.a > 900) { tweens.delete(t); p.destroy(); } } };
+      let ux = vx, uy = vy;
+      const t = { a: 0, step(dt) { if (p.destroyed) { tweens.delete(t); return; } this.a += dt; const dr = Math.pow(0.9965, dt); ux *= dr; uy *= dr; p.x += ux * dt; p.y += (uy + 0.0007 * this.a) * dt; p.rotation += vr * dt; p.alpha = Math.max(0, 1 - this.a / 900); if (this.a > 900) { tweens.delete(t); p.destroy(); } } };
       tweens.add(t);
     }
   }
   function burst(name, x, y, k = 0.5, ms = 520) {
-    if (PIECE[name] && !api.reduced) pieces(PIECE[name][0], x, y, Math.round(6 + k * 10), PIECE[name][1]);
-    const s = spr(name); s.x = x; s.y = y; s.scale.set(k * 0.6); s.alpha = 1; fxC.addChild(s);
-    tween(s.scale, { x: k * 1.15, y: k * 1.15 }, ms, ease.out); tween(s, { alpha: 0 }, ms, ease.in).then(() => s.destroy());
+    // review v2: an effect is many moving pieces, not one picture that grows. The picture is only a short flash at the core.
+    if (PIECE[name] && !api.reduced) {
+      pieces(PIECE[name][0], x, y, Math.round(9 + k * 16), PIECE[name][1]);
+      if (name !== 'fx-spark') pieces('fx-spark', x, y, Math.round(4 + k * 6), 0.07, 1.4);
+      // v6: no ring drawn in code (standard 4.5): the flash is a drawn burst, a sheet of pictures at 30 a second
+      const sh = SHEET[name]; if (sh && fxPlay(sh[0], x, y + sh[2] * k, sh[1] * (0.55 + k), { grow: 0.3, rot: (Math.random() - 0.5) * 0.5 })) return;
+    }
+    const s = spr(name); s.x = x; s.y = y; s.scale.set(k * 0.45); s.rotation = (Math.random() - 0.5) * 0.6; fxC.addChild(s);
+    const m = api.reduced ? ms : Math.min(ms, 260);
+    tween(s.scale, { x: k * 0.85, y: k * 0.85 }, m, ease.out); tween(s, { alpha: 0, rotation: s.rotation * 2 }, m, ease.in).then(() => s.destroy());
   }
   function flyToHud(s, trail = true) {           // a picked item flies up to the dew drop (world -> screen), leaving a glittering trail
     if (!s || s.destroyed) return Promise.resolve();
@@ -643,7 +876,8 @@
       tweens.add(tr);
     }
     return tween(s.scale, { x: k0 * 1.3, y: k0 * 1.3 }, 120, ease.back)
-      .then(() => Promise.all([tween(s, { x: hud.bubble.x, y: hud.bubble.y }, 430, ease.inOut), tween(s.scale, { x: Math.min(k0 * 0.5, 46 / s.texture.height), y: Math.min(k0 * 0.5, 46 / s.texture.height) }, 430)]))
+      .then(() => { const o = { t: 0 }, x0 = s.x, y0 = s.y, fol = { step() { if (s.destroyed) return; s.x = lerp(x0, hud.num.x, o.t); s.y = lerp(y0, hud.num.y, o.t); } }; tweens.add(fol);
+        return Promise.all([tween(o, { t: 1 }, 430, ease.inOut), tween(s.scale, { x: Math.min(k0 * 0.5, 46 / s.texture.height), y: Math.min(k0 * 0.5, 46 / s.texture.height) }, 430)]).then(() => tweens.delete(fol)); })
       .then(() => { if (tr) tweens.delete(tr); if (!s.destroyed) s.destroy(); });
   }
 
@@ -657,14 +891,18 @@
     const r = spr('fx-spark'); r.blendMode = 'add'; r.tint = 0xffd77a; r.alpha = 0.85; r.x = x; r.y = y; r.scale.set(k * 0.15); parent.addChild(r);
     tween(r.scale, { x: k * 0.9, y: k * 0.9 }, 300, ease.out); tween(r, { alpha: 0, rotation: 0.9 }, 340, ease.in).then(() => r.destroy());
   }
+  let popSlot = 0;
   function popValue(x, y, v, big, f = 1) {
     if (!(v > 0)) return;
-    // on the screen layer, where the pick was: it does not slide off the edge with the camera (review v2: labels cut at the edge)
-    const q = scr(x, y), d = digits('+' + fmt(v) + 'x', MAT(v), big ? 104 : 60); d.x = clamp(q.x, 130, viewW - 170); d.y = Math.max(230, q.y - 60); hudC.addChild(d);
+    // v6 (review 2: "+0.10x" piled on the pot that rides over her): a number shows only for a big pick. It appears beside
+    // the pot, never on it, holds for a breath, then flies into the pot and is gone when the pot ticks over.
+    const q = scr(x, y), d = digits('+' + fmt(v) + 'x', MAT(v), big ? 96 : 60), slot = popSlot++ % 3;
+    const side = q.x > viewW * 0.62 ? -1 : 1;
+    d.x = clamp(q.x + side * 250, 150, viewW - 190); d.y = clamp(q.y - 150 - slot * 66, 130, viewH - padW - 90); hudC.addChild(d);
     if (f > 1) { const t = spr('ftag-' + f, 0, 0.5); t.scale.set(big ? 0.42 : 0.3); t.x = d.pivot.x * 2 + 8; t.y = 0; d.addChild(t); }
-    d.scale.set(0.3); tween(d.scale, { x: 1, y: 1 }, 280, ease.back);
-    tween(d, { y: d.y - (big ? 130 : 90) }, big ? 1300 : 950, ease.out);
-    wait(big ? 950 : 650).then(() => tween(d, { alpha: 0 }, 320)).then(() => d.destroy({ children: true }));
+    d.scale.set(0.3); tween(d.scale, { x: 1, y: 1 }, 260, ease.back);
+    wait(big ? 620 : 420).then(() => { if (d.destroyed) return; const x0 = d.x, y0 = d.y, o = { t: 0 }, fol = { step() { if (d.destroyed) return; d.x = lerp(x0, hud.num.x, o.t); d.y = lerp(y0, hud.num.y, o.t); d.scale.set(1 - 0.6 * o.t); d.alpha = 1 - 0.5 * o.t * o.t; } };
+      tweens.add(fol); return tween(o, { t: 1 }, 340, ease.inOut).then(() => { tweens.delete(fol); if (!d.destroyed) d.destroy({ children: true }); if (!api.reduced) { hud.num.scale.set(1.18); tween(hud.num.scale, { x: 1, y: 1 }, 220, ease.back); } }); });
   }
   function dropArrive(big) {      // the dew drop takes the pick in: a swell, a glint, and the number ticks over
     if (shownPot !== potTarget) hudPot(potTarget);
@@ -678,16 +916,10 @@
     tween(z, { k }, ms * 0.35, ease.out).then(() => tween(z, { k: 1 }, ms * 0.65, ease.inOut)).then(() => { tweens.delete(zt); zoomPunch = 1; });
   }
   // the pollen pop: a drawn burst (clip) where she took something; one at a time, a new one takes over the last
-  function pollenPop(x, y, k) {
-    if (!popV || !popV.ready('fx-pollen') || api.reduced) return;
-    const G = popV.G, sp = popV.sp;
-    sp.anchor.set((G.box[0] + G.box[2]) / 2 / G.w, (G.box[1] + G.box[3]) / 2 / G.h); sp.scale.set(k * 55 / Math.max(1, G.box[2] - G.box[0]));
-    sp.x = x; sp.y = y; sp.alpha = 1; fxC.addChild(sp); popV.play('fx-pollen', { rate: 1.3 });
-    const my = sp.popId = (sp.popId || 0) + 1;
-    wait(40 / 24 / 1.3 * 1000).then(() => { if (sp.popId === my && sp.parent === fxC) popV.detach(); });
-  }
+  function pollenPop(x, y, k) { fxPlay('fx-pollen', x, y, 170 * k, { grow: 0.25, rot: (Math.random() - 0.5) * 0.6 }); }
   function collect(e, list, x, y, before) {
     const big = e.k === 'gold', v = (e.pot - before) / 100;
+    list.forEach(glintOff);
     potTarget = e.pot;
     if (big) {
       snd('play', 'gold_chime'); shake(0.5);
@@ -697,7 +929,7 @@
       snd('pickup', e.k === 'gem' ? 'dew_plink' : 'seed_puff'); ring(x, y, 0.8); pollenPop(x, y, 0.9);
       burst(e.k === 'gem' ? 'fx-splash' : 'fx-seeds', x, y, 0.55);
     }
-    popValue(x, y, v, big || v >= 0.5, e.f || 1);
+    if (big || v >= 0.5 || (e.f || 1) > 1) popValue(x, y, v, big || v >= 0.5, e.f || 1);
     if (big && fxV && fxV.ready('fx-dandelion') && list[0] && !list[0].destroyed) {
       const it = list[0], G = fxV.G, sp = fxV.sp, bw = G.box[2] - G.box[0];
       sp.anchor.set((G.box[0] + G.box[2]) / 2 / G.w, (G.box[1] + G.box[3]) / 2 / G.h); sp.scale.set(it.width * 1.05 / bw);
@@ -729,43 +961,63 @@
   async function throwOnce(evs, ctx, bank, tail, dv = null) {
     const head = evs[0];
     // 1. pull back to the notch (an autoplay / PLAY-button round pulls by itself), then release
-    const n = armed ? armed.notch : MODES.indexOf(ctx.mode) >= 0 ? MODES.indexOf(ctx.mode) : 1;
-    const ang = armed ? armed.ang : 0.3, pulledByHand = !!armed;
+    const n = armed ? armed.notch : pullIx(ctx.mode) >= 0 ? pullIx(ctx.mode) : 1, ln = laneOf(ctx.mode);
+    const ang = armed ? armed.ang : angFor(ln), pulledByHand = !!armed;
+    const pw = clamp((armed && armed.L || NOTCH[n]) / NOTCH[2], 0.25, 1.06);   // how far the band was stretched (looks only)
     armed = null;
     const bounce = !!(dv && dv.dive > 0);
     if (!bounce) camTarget = 0;
     if (dv && dv.dive === 0) { bandK = 1.25; sling.bandB.tint = sling.bandF.tint = 0xffd66b; }   // the strong night band
     if (!bounce && !pulling && !pulledByHand) {
       rig.play('pull', { track: 1 }); snd('play', 'pull_stretch');
-      const p = pullPoint(n, ang), o = { x: sling.rest.x, y: sling.rest.y, r: 0 };
-      const f = { step() { placePlaneInSling(o); planeC.rotation = o.r; } }; tweens.add(f);
+      const p = pullPoint(n, ang), o = { x: sling.rest.x, y: sling.rest.y, r: -0.12 };
+      const f = { step() { placePlaneInSling(o, o.r); autoPull = clamp((Math.hypot(o.x - sling.rest.x, o.y - sling.rest.y) - 30) / (NOTCH[2] - 30), 0, 1); } }; tweens.add(f);
       await tween(o, { x: p.x, y: p.y, r: -ang * 0.5 }, 380, ease.inOut);
-      tweens.delete(f); placePlaneInSling(p); planeC.rotation = -ang * 0.5;
+      tweens.delete(f); placePlaneInSling(p, -ang * 0.5);
     }
     if (!pulledByHand && !bounce) await wait(dv ? 380 : 120);
     if (dv && !bounce && !api.reduced) { pieces('fx-spark', planeC.x, planeC.y, 12, 0.12); shake(0.35); }
-    const plan = dv ? divePlan(evs, dv) : flightPlan(evs, ang, n);
-    if (dv && !dv.last && plan.end.res === 'land') makeSilk(plan.pts[plan.pts.length - 1].x, dv.dive);
+    const plan = dv ? divePlan(evs, dv) : flightPlan(evs, ang, n, pw, ln);
+    const boltK = dv ? -1 : plan.pts.findIndex(p => (p.evs || []).some(e => e.type === 'bolt'));   // v4: the frog waits in the grass ahead
     const items = spawnItems(plan);
+    autoPull = 0;
     rig.stop(1); rig.play('launch', { track: 1 }); rig.play('fly', { loop: true, mix: 0.2 });
-    snd('play', 'release_twang', bounce ? { pitch: 1.25 } : undefined); snd('play', 'launch_whoosh', { at: 0.05 }); if (!bounce) snd('resetStreak'); snd('scene', night ? 'night' : 'flight');
+    if (!bounce) snd('play', 'release_twang'); snd('play', 'launch_whoosh', { at: 0.05 }); if (!bounce) snd('resetStreak'); snd('scene', night ? 'night' : 'flight');
     if (!bounce) {
-      // the band snaps back to rest
-      const band0 = { x: planeC.x - 20, y: planeC.y + 40 };
-      tween(band0, { x: sling.rest.x, y: sling.rest.y }, 220, ease.back).then(() => drawSling(sling.rest));
-      const snap = { step() { drawSling(band0); } }; tweens.add(snap); setTimeout(() => tweens.delete(snap), 260 * spd() + 40);
+      // v6: the band whips forward past its rest and rattles until it settles (a spring that dies out in under a second),
+      // the fork shakes with it, a puff of dust leaves the stump, and a gust runs ahead of her over the meadow
+      const s0 = seatAt(planeC.x, planeC.y, planeC.rotation), rs = restSeat(), ax = rs.x - s0.x, ay = rs.y - s0.y, t0 = performance.now(), sp0 = Math.max(0.6, spd());
+      const whip = { keep: true, step() {
+        const t = (performance.now() - t0) / 1000 / sp0;
+        if (t > 0.95 || api.reduced) { drawSling(rs); sling.back.skew.x = sling.front.skew.x = 0; tweens.delete(whip); return; }
+        const k = Math.exp(-5.4 * t) * Math.cos(t * 43);            // about 7 swings a second
+        drawSling({ x: s0.x + ax * (1 - k), y: s0.y + ay * (1 - k) });
+        sling.back.skew.x = -k * 0.04 * pw; sling.front.skew.x = -k * 0.055 * pw; } };
+      tweens.add(whip);
+      if (!api.reduced) { dustAt(SX + 20, 1.1); pieces('seed', SX + 30, GROUND - 10, 5, 0.13, 1.7); punch(1.03, 360); shake(0.2 * pw); }
+      if (meadow) meadow.blow(SX - 100, 0.12 + 0.07 * pw, 1500);
     }
     // 2. fly the waypoints: one continuous clock (flightDriver), events fire as she passes them
     let pot = 0, wings = 0;
-    const segMs = (n === 0 ? 360 : n === 1 ? 330 : 300);
+    const segMs = (n === 0 ? 360 : n === 1 ? 330 : 300);   // the speed stays (Lidor 4.12: "not slower"); the way is longer (flightPlan)
     const total = plan.pts.length - 1;
     const byIdx = new Map(); items.forEach(it => { (byIdx.get(it.idx) || byIdx.set(it.idx, []).get(it.idx)).push(it); });
-    const follow = flightDriver(plan.pts, SEG / segMs); flight = follow;
+    const follow = flightDriver(plan.pts, SEG / segMs, dv ? 0.69 : pw); flight = follow;
     tweens.add(follow);
     for (let k = 1; k <= total; k++) {
       if (plan.pts[k] && plan.pts[k].dip && !api.reduced) { follow.ease(0.55, 420); rig.play('flinch', { track: 1 }); snd('play', 'wing_flutter', { pitch: 0.8 }); }
+      if (boltK > 0 && k === Math.max(1, boltK - 4)) frogShow(plan.pts[boltK].x);
+      // v4: the camera slows into a pollen ring
+      if (plan.pts[k] && (plan.pts[k].evs || []).some(e => e.type === 'ring') && !api.reduced) { follow.ease(0.4, 380); snd('play', 'wing_flutter', { pitch: 1.3, gain: 0.4 }); }
+      const swoop = plan.pts[k] && plan.pts[k].swoop && !api.reduced;
+      if (swoop) { follow.ease(1.3, 320); snd('play', 'launch_whoosh', { pitch: 0.85, gain: 0.5 }); }   // she tucks in and drops on it
       await follow.reach(k);
       const wp = plan.pts[k];
+      if (swoop) follow.ease(1, 700);
+      if (wp.decoy) { const it = (byIdx.get(k) || []).find(x => x.decoy); if (it) decoyMiss(it); }
+      const nx = plan.pts[k + 1];
+      if (nx && nx.dodge && !api.reduced) dodgeBy(nx.dodge, Math.hypot(nx.x - wp.x, nx.y - wp.y) / follow.v);
+      if (nx && (nx.up || nx.down)) floorSwoop(nx, follow);
       if (wp.dip) gust(wp, follow);
       for (const e of wp.evs || []) {
         if (e.type === 'item') {
@@ -774,13 +1026,16 @@
           pot = e.pot; showWin(ctx, (bank + pot), true);
         } else if (e.type === 'star') {
           tail.m = e.m; rig.play('grab', { track: 1 }); snd('play', 'firefly_twinkle', { pitch: 1 + Math.min(4, Math.log2(e.m)) * 0.06 });
-          const it = (byIdx.get(k) || []).find(x => x.e === e); if (it) it.list.forEach(s => itemsC.removeChild(s));
+          const it = (byIdx.get(k) || []).find(x => x.e === e); if (it) it.list.forEach(s => { glintOff(s); itemsC.removeChild(s); });
           burst('fx-spark', wp.x, wp.y, 0.6);
           hudTail(tail.m); setTailFlies(tail.m);
         } else if (e.type === 'ticket') {
           wings = e.n || wings + 1; snd('play', 'wing_flutter', { pitch: 1 + (wings - 1) * 0.12 });
           const it = (byIdx.get(k) || []).find(x => x.e === e); if (it) it.list.forEach(s => flyToHud(s));
           burst('fx-spark', wp.x, wp.y, 0.5); hudWings(Math.min(3, wings));
+        } else if (e.type === 'queen') {
+          follow.ease(0.45, 300);
+          await queenCatch((byIdx.get(k) || []).find(x => x.e === e), wp);
         } else if (e.type === 'tear') {
           snd('play', 'sparrows');
           follow.ease(0.45, 300);
@@ -790,46 +1045,167 @@
           burst('fx-shred', planeC.x, planeC.y, 0.6, 700); shake(0.85);
           if (e.lost > 0) dropPollen(Math.min(8, 2 + Math.round(e.lost / 20)));
           pot = e.pot; hudPot(pot); showWin(ctx, (bank + pot), true);
+        } else if (e.type === 'wasp') {
+          follow.ease(0.35, 300);
+          await waspSnatch(wp, e);
+          follow.ease(1, 600);
+          pot = e.pot; hudPot(pot); showWin(ctx, (bank + pot), true);
+        } else if (e.type === 'rain') {
+          await rainHit(wp, e);
+          pot = e.pot; hudPot(pot); showWin(ctx, (bank + pot), true);
+        } else if (e.type === 'ring') {
+          await ringPass((byIdx.get(k) || []).find(x => x.e === e), wp, e);
+          pot = e.pot; showWin(ctx, (bank + pot), true);
         } else if (e.type === 'bolt') {
           follow.ease(0.6, 300);                                     // slower, never stopped (Lidor hates a halt in the air)
           if (!api.reduced) { const z = { k: 1 }; const zt = { step() { zoomPunch = z.k; } }; tweens.add(zt);
             const hurried = rush > 1; if (!hurried) rush = 0.35;           // a player who tapped to hurry keeps the hurry
             snd('play', 'frog_croak', { pitch: 0.8 }); await tween(z, { k: 1.08 }, 260, ease.out); if (!hurried) rush = 1; await wait(260);
             tween(z, { k: 1 }, 400).then(() => { tweens.delete(zt); zoomPunch = 1; }); }
-          await frogCatch(wp);
+          if (dv && !dv.last) await frogSnatch(pot);               // the bonus goes on: the frog takes the dive's pollen, not her
+          else await frogCatch(wp);
           pot = 0; hudPot(0, false); showWin(ctx, (bank), true);
           return { res: 'crash', win: 0 };
         }
       }
+      if (plan.end.i === wp.i && plan.end.res === 'honey') { follow.ease(1.4, 600); await wait(1100); tweens.delete(follow); flight = null; return { res: 'honey', win: pot }; }
       if (plan.end.i === wp.i && plan.end.res === 'night') { follow.ease(0.3, 500); await wingsMoment(); tweens.delete(follow); flight = null; return { res: 'night', win: pot }; }
       if (plan.end.i === wp.i && plan.end.res === 'max') {
         tweens.delete(follow); flight = null;
         const o = { x: planeC.x, y: planeC.y }, g = { step() { planeC.x = o.x; planeC.y = o.y; planeC.rotation *= 0.92; } }; tweens.add(g);
-        const dist = Math.hypot(420, GROUND - 205 - planeC.y);
-        await tween(o, { x: planeC.x + 420, y: GROUND - 205 }, Math.max(500, 3 * dist / follow.v), ease.out); tweens.delete(g);
+        const dist = Math.hypot(420, landY() - planeC.y);
+        await tween(o, { x: planeC.x + 420, y: landY() }, Math.max(500, 3 * dist / follow.v), ease.out); tweens.delete(g);
         rig.play('land', { track: 1 }); shake(0.3); snd('play', 'land_thud'); burst('fx-seeds', planeC.x, GROUND - 20, 0.5);
         rig.play('rest', { loop: true, mix: 0.3 });
         return { res: 'max', win: pot };
       }
     }
     tweens.delete(follow); flight = null;
-    if (dv && !dv.last) { await silkCatch(); return { res: 'land', win: pot }; }   // a bounce, not a landing
+    if (dv && !dv.last) return { res: 'land', win: pot };   // not a landing: her swing runs out and the gust takes her (windLift)
     // 3. touch down and slide; acorns crack
     rig.play('land', { track: 1 }); shake(0.3); snd('play', 'land_thud'); snd('play', 'slide_grass', { at: 0.08 });
-    burst('fx-seeds', planeC.x, GROUND - 20, 0.5);
+    burst('fx-seeds', planeC.x, GROUND - 20, 0.5); dustAt(planeC.x + 30, 1.15); let dustX = planeC.x;
     const crates = evs.filter(e => e.type === 'crate');
     const acorns = crates.map((c, j) => { const s = spr('acorn'); s.scale.set(0.5); s.x = planeC.x + 170 + j * 130; s.y = GROUND - 22; s.anchor.set(0.5, 1); itemsC.addChild(s); return s; });
     const slide = { x: planeC.x };
     const stopX = planeC.x + 170 + Math.max(0, crates.length) * 130 + 40;
     let ci = 0;
     const sl = tween(slide, { x: stopX }, Math.max(450, 3 * (stopX - slide.x) / follow.v), ease.out);   // ease.out starts at her speed
-    const slideF = { step() { planeC.x = slide.x; planeC.y = GROUND - 205; planeC.rotation *= 0.9;
+    const slideF = { step() { planeC.x = slide.x; planeC.y = landY(); planeC.rotation *= 0.9;
+      if (planeC.x - dustX > 105) { dustX = planeC.x; dustAt(planeC.x - 30, 0.7); }
       while (ci < crates.length && planeC.x >= acorns[ci].x - 30) { const c = crates[ci], s = acorns[ci]; burst('fx-chips', s.x, s.y - 30, 0.45); snd('play', 'acorn_crack'); s.destroy(); pot = c.pot; hudPot(pot); showWin(ctx, (bank + pot), true); ci++; } } };
     tweens.add(slideF);
     await sl; tweens.delete(slideF);
     while (ci < crates.length) { pot = crates[ci].pot; acorns[ci].destroy(); ci++; hudPot(pot); showWin(ctx, (bank + pot), true); }
     rig.play('rest', { loop: true, mix: 0.3 });
     return { res: 'land', win: pot };
+  }
+
+  // night: the wind takes her to another floor. Up: a gust from below, seeds whirl past, she speeds up. Down: she tucks in
+  // and dives. The tag of the floor she is going to lights up at the left edge.
+  function floorSwoop(p, follow) {
+    if (p.up) { snd('play', 'launch_whoosh', { pitch: 1.15, gain: 0.6 }); windFx(planeC.x + 120, planeC.y + 200); rig.play('grab', { track: 1 }); follow.ease(1.3, 260).then(() => follow.ease(1, 700)); }
+    else { snd('play', 'wing_flutter', { pitch: 0.85 }); rig.play('flinch', { track: 1 }); follow.ease(1.4, 300).then(() => follow.ease(1, 600)); }
+    const c = floorTags && floorTags.children.find(t => t.f === p.f);
+    if (c && !api.reduced) { c.scale.set(1.35); tween(c.scale, { x: 1, y: 1 }, 520, ease.back); }
+  }
+  // something cuts across her way and she slips past it (looks only). It crosses the line she was flying on at the
+  // moment she reaches the point where she swerved away from it: ms is how long she needs to get there.
+  function dodgeBy(d, ms) {
+    if (d.kind === 'sparrow') {
+      const r = sparrowRig(), sp = r.view, vx = 1.05;                  // a sparrow darts across from the right, at her height
+      sp.scale.set(0.55); sp.x = d.x + vx * ms; sp.y = d.y + d.side * -10; sp.rotation = 0; if (d.night) sp.tint = 0x8090c8; fxC.addChild(sp);
+      const flap = { step(dt) { if (sp.destroyed) { tweens.delete(flap); return; } r.update(dt / 1000); } }; tweens.add(flap);
+      wait(Math.max(0, ms * 0.55 - 260)).then(() => { snd('play', 'wing_flutter', { pitch: 1.5, gain: 0.5 }); rig.play(d.side < 0 ? 'duck' : 'flinch', { track: 1 }); });
+      tween(sp, { x: d.x }, ms, t => t).then(() => tween(sp, { x: d.x - 900, y: sp.y - 120 }, 900, t => t))
+        .then(() => { tweens.delete(flap); sp.destroy({ children: true }); });
+    } else {
+      const a = spr('acorn'); a.scale.set(0.42); a.x = d.x + 20; a.y = d.y - 520; fxC.addChild(a);   // off a twig above her
+      tween(a, { rotation: 2.2 }, ms + 600, t => t);
+      wait(ms * 0.5).then(() => { snd('play', 'launch_whoosh', { pitch: 1.7, gain: 0.3 }); rig.play('flinch', { track: 1 }); });
+      tween(a, { y: d.y }, ms, ease.in).then(() => tween(a, { y: d.y + 700, alpha: 0.6 }, 600, t => t)).then(() => a.destroy());
+    }
+  }
+
+  // the bottom of a night dive: the swing runs out, she slows and sinks with her wings trembling, then a strong warm gust
+  // from below catches the glider and throws her up into the next dive (divePlan climbs from where she is)
+  async function windLift() {
+    if (flight) { tweens.delete(flight); flight = null; }
+    rig.play('flinch', { track: 1 }); snd('play', 'wing_flutter', { pitch: 0.75 });
+    await tween(planeC, { x: planeC.x + 70, y: planeC.y + 45, rotation: 0.2 }, 480, ease.out);
+    await tween(planeC, { x: planeC.x + 20, y: planeC.y + 12, rotation: 0.12 }, 220, ease.inOut);
+    snd('play', 'launch_whoosh', { pitch: 1.1 }); shake(0.35);
+    windFx(planeC.x, planeC.y + 160);
+    rig.play('grab', { track: 1 });
+    const hq = scr(planeC.x, planeC.y), hi = textSprite('HIGHER!', 40); hi.x = hq.x; hi.y = hq.y - 90; hudC.addChild(hi); hi.scale.set(0.3);
+    tween(hi.scale, { x: 1, y: 1 }, 260, ease.back); tween(hi, { y: hi.y - 80 }, 900, ease.out); wait(700).then(() => tween(hi, { alpha: 0 }, 300)).then(() => hi.destroy());
+    await tween(planeC, { y: planeC.y - 70, rotation: -0.28 }, 240, ease.in);
+  }
+  // wind from below: seeds and pollen whirl up past her, and bright streaks rush upward
+  function windFx(x, y) {
+    if (api.reduced) return;
+    for (let j = 0; j < 18; j++) {
+      const sd = spr(j % 3 ? 'seed' : 'pollen'); sd.scale.set(0.18 + Math.random() * 0.14); sd.x = x - 160 + Math.random() * 320; sd.y = y + Math.random() * 80; fxC.addChild(sd);
+      const vx = 0.1 + Math.random() * 0.3, vy = -(1.1 + Math.random() * 0.8), r = (Math.random() - 0.5) * 0.02;
+      const t = { a: 0, step(dt) { if (sd.destroyed) { tweens.delete(t); return; } this.a += dt; sd.x += vx * dt; sd.y += vy * dt * Math.max(0.2, 1 - this.a / 1400); sd.rotation += r * dt; sd.alpha = Math.max(0, 1 - this.a / 1300); if (this.a > 1300) { tweens.delete(t); sd.destroy(); } } };
+      tweens.add(t);
+    }
+    for (let j = 0; j < 7; j++) { const w = spr('fx-spark'); w.blendMode = 'add'; w.tint = 0xfff0c0; w.alpha = 0.55; w.scale.set(0.55, 0.05); w.rotation = -1.35; w.x = x - 90 + j * 30; w.y = y - j * 20; fxC.addChild(w);
+      tween(w, { y: w.y - 380, alpha: 0 }, 650, ease.out).then(() => w.destroy()); }
+  }
+  // the frog in a night dive that is not the last: it pops up out of the grass, she sees it and pulls up out of reach, and
+  // its tongue snatches the pollen that spills from her pack (the dive's total, as the book says). Then it sinks back.
+  async function frogSnatch(pot) {
+    if (flight) { tweens.delete(flight); flight = null; }
+    const clip = !!(frogV && frogV.ready('frog-tongue'));
+    const K = 0.95, img = tex['frog-new'] || tex['frog-sit'];
+    const G = clip ? frogV.G : { w: img.width, h: img.height, feet: [img.width * 0.5, img.height], box: [0, 0, img.width, img.height] };
+    const sp = clip ? frogV.sp : new PIX.Sprite(img);
+    const hFig = tex['frog-sit'].height * K * 0.95, k = hFig / (G.feet[1] - G.box[1]), fy = GROUND + 58;
+    // the spill: pollen balls fall out of her pack a little ahead of her
+    const n = clamp(3 + Math.round(pot / 25), 4, 10), bx = planeC.x + 120, by = planeC.y + 70, bits = [];
+    let tipMax = null, fx = bx + 40;
+    if (clip) { const TC = VID.clips['frog-tongue']; let bi = -1; TC.tip.forEach((t, i) => { if (t && (bi < 0 || t[0] > TC.tip[bi][0])) bi = i; }); tipMax = { i: bi, x: TC.tip[bi][0], y: TC.tip[bi][1] };
+      fx = bx + 30 - (tipMax.x - G.feet[0]) * k; }
+    sp.anchor.set(G.feet[0] / G.w, G.feet[1] / G.h); sp.scale.set(k, k); sp.x = fx; sp.y = fy + 70; sp.alpha = 0; fxC.addChild(sp);
+    snd('play', 'frog_croak');
+    rig.play('flinch', { track: 1 }); shake(0.4);
+    const dodge = tween(planeC, { x: planeC.x + 200, y: planeC.y - 190, rotation: -0.32 }, 620, ease.out);   // she pulls up out of reach
+    for (let j = 0; j < n; j++) { const b = spr('pollen'); b.scale.set(0.26 + Math.random() * 0.1); b.x = planeC.x + (Math.random() - 0.5) * 40; b.y = planeC.y + 10; fxC.addChild(b); bits.push(b);
+      b.ox = (Math.random() - 0.5) * 50; b.oy = (Math.random() - 0.5) * 30; tween(b, { x: bx + b.ox, y: by + b.oy }, 320, ease.out); }
+    if (clip) {
+      frogV.play('frog-tongue', { rate: 1 });
+      await tween(sp, { y: fy, alpha: 1 }, 160, ease.back);
+      const TC = VID.clips['frog-tongue'], V = VIDS['frog-tongue'];
+      const tipW = t => world.toLocal(sp.toGlobal({ x: t[0] - G.feet[0], y: t[1] - G.feet[1] }));
+      const goal = tipW([tipMax.x, tipMax.y]), lead = Math.max(220, (tipMax.i / 24) * 1000 - 260);
+      bits.forEach(b => tween(b, { x: goal.x + b.ox * 0.4, y: goal.y + b.oy * 0.4 }, lead, ease.inOut));
+      snd('play', 'frog_gulp');
+      let stuck = false;
+      for (let f = 0; f < 200; f++) {
+        await wait(16);
+        const i = Math.floor((V ? V.currentTime : 0) * (TC.fps || 24)), t = TC.tip[Math.min(i, TC.tip.length - 1)];
+        if (!stuck && i >= tipMax.i - 1) { stuck = true; bits.forEach(b => tweens.forEach(tw => { if (tw.o === b) tweens.delete(tw); })); }
+        if (stuck) {
+          if (!t || i > tipMax.i + 40) break;
+          const q = tipW(t), sc = Math.max(0.1, 1 - clamp((tipMax.x - t[0]) / Math.max(1, tipMax.x - G.box[2]), 0, 1));
+          bits.forEach(b => { b.x = q.x + b.ox * 0.4 * sc; b.y = q.y + b.oy * 0.4 * sc; b.alpha = sc; });
+        }
+      }
+    } else {
+      squash(sp, k, 1.12, 0.88, 220, ease.inOut);
+      await tween(sp, { y: fy, alpha: 1 }, 180, ease.back);
+      const mouth = { x: fx + hFig * 0.22, y: fy - hFig * 0.78 };
+      snd('play', 'frog_gulp');
+      await Promise.all(bits.map((b, j) => wait(j * 30).then(() => tween(b, { x: mouth.x, y: mouth.y, alpha: 0.2 }, 260, ease.in))));
+      await squash(sp, k, 1.15, 0.85, 120); await squash(sp, k, 1, 1, 200, ease.back);
+    }
+    bits.forEach(b => b.destroy());
+    const hq = scr(fx, fy - hFig), sn = textSprite('SNATCHED!', 38); sn.x = hq.x; sn.y = hq.y - 20; hudC.addChild(sn); sn.scale.set(0.3);
+    tween(sn.scale, { x: 1, y: 1 }, 240, ease.back); wait(800).then(() => tween(sn, { alpha: 0 }, 300)).then(() => sn.destroy());
+    await dodge;
+    await wait(250);
+    if (clip) frogGone(); else tween(sp, { y: sp.y + 120, alpha: 0 }, 400, ease.in).then(() => sp.destroy());
   }
 
   // the gust that saves her just over the flowers: seeds whirl up from the grass, streaks of wind, she shoots up and cheers
@@ -847,6 +1223,109 @@
         tween(w, { y: w.y - 260, alpha: 0 }, 600, ease.out).then(() => w.destroy()); }
     }
     setTimeout(() => rig.play('grab', { track: 1 }), 250);
+  }
+
+  /* ---------- v4: the frog in the grass, the wasp, the rain and the pollen rings ---------- */
+  // the frog rises out of the grass ahead of her a few stretches before it strikes, and sits there breathing (frog-idle)
+  function frogShow(xPlane) {
+    if (!(frogV && frogV.ready('frog-idle') && frogV.ready('frog-tongue')) || api.reduced) return;
+    const G = frogV.G, TC = VID.clips['frog-tongue'], sp = frogV.sp;
+    let bi = -1; TC.tip.forEach((t, i) => { if (t && (bi < 0 || t[0] > TC.tip[bi][0])) bi = i; });
+    const k = tex['frog-sit'].height * 0.95 * 0.95 / (G.feet[1] - G.box[1]), fy = GROUND + 58, fx = xPlane + 140 - (TC.tip[bi][0] - G.feet[0]) * k;
+    sp.anchor.set(G.feet[0] / G.w, G.feet[1] / G.h); sp.scale.set(k, k); sp.x = fx; sp.y = fy + 90; sp.alpha = 0; fxC.addChild(sp);
+    frogV.play('frog-idle', { loop: true });
+    tween(sp, { y: fy, alpha: 1 }, 700, ease.out);
+    snd('play', 'frog_croak', { pitch: 0.75, gain: 0.45 });
+    frogWait = { fx };
+  }
+  // a loss rises from her in red: what the wasp or the rain took
+  function lossPop(x, y, v) {
+    if (!(v > 0)) return;
+    const q = scr(x, y), d = textSprite('-' + fmt(v) + 'x', 54); d.tint = 0xff9c8c; d.x = clamp(q.x + 150, 130, viewW - 170); d.y = clamp(q.y + 70, 200, viewH * 0.74); hudC.addChild(d);   // under and ahead of her: the pot rides above her head
+    d.scale.set(0.4); tween(d.scale, { x: 1, y: 1 }, 240, ease.back); tween(d, { y: d.y + 60 }, 1100, ease.in);
+    wait(750).then(() => tween(d, { alpha: 0 }, 300)).then(() => d.destroy());
+  }
+  // a wasp on LZ Rig (like the sparrow): one drawing, the wings flutter in a fast wave at the top of it
+  function waspRig() {
+    const [w, h] = window.SB_SIZE['wasp'];
+    const data = { lzrig: 1, name: 'wasp', size: [w, h], origin: [0.5, 0.5], images: { s: 'wasp' }, bones: [{ name: 'root' }],
+      slots: [{ name: 's', bone: 'root', attachment: 's' }],
+      attachments: { s: { type: 'skin', image: 's', root: 'root', grid: 14, weights: [], deform: { buzz: { type: 'wave', freq: 0, speed: 0, power: 2.2, yAmp: 1, yFreq: 0.05, ySpeed: 60 } } } },
+      animations: { fly: { duration: 0.5, loop: true, deform: { buzz: [[0, 18]] }, bones: { root: { translate: [[0, 0, 0, 'inOutSine'], [0.12, 0, -5, 'inOutSine'], [0.25, 0, 0]] } } } } };
+    const r = new window.LZRig(PIX, data, { s: tex.wasp }, { seed: Math.floor(Math.random() * 1000) });
+    r.play('fly', { loop: true }); return r;
+  }
+  // "oh no" (v4): a wasp thief dives in from ahead and above, snatches a third of the pollen off the glider and makes off with it
+  async function waspSnatch(wp, e) {
+    // v5: the wasp clip (hover, dive, grab, laugh) when it is loaded; before that the drawing with its wings on LZ Rig.
+    // Lidor 2026-12-07 "more dominant": it is big, it comes in and hangs in front of her first (the threat), then dives,
+    // the hit is felt (camera push, shake), and it flies off laughing with the loot where it can be seen
+    const useV = !!(waspV && waspV.ready('wasp-snatch')) && !api.reduced, c = new PIX.Container();
+    let r = null, w;
+    if (useV) {
+      const G = waspV.G; w = waspV.sp; w.anchor.set((G.box[0] + G.box[2]) / 2 / G.w, (G.box[1] + G.box[3]) / 2 / G.h);
+      w.scale.set(420 / (G.box[2] - G.box[0])); w.alpha = 1; c.addChild(w); waspV.play('wasp-snatch', { at: 0, rate: 1 });   // 0-1.4 s it hovers, 1.4-2 dives, 2-3.3 grabs and laughs
+    } else { r = waspRig(); w = r.view; c.addChild(w); w.scale.set(0.62); }
+    c.x = planeC.x + 900; c.y = planeC.y - 560; fxC.addChild(c);
+    const buzz = { step(dt) { if (!r || w.destroyed) { tweens.delete(buzz); return; } r.update(dt / 1000); } }; if (r) tweens.add(buzz);
+    snd('play', 'wing_flutter', { pitch: 1.5, gain: 0.95 });
+    // 1. in, and it hangs just ahead of her and above, keeping pace with her (she flinches)
+    const o = { k: 0 }, x0 = c.x, y0 = c.y, HX = 300, HY = -230;
+    const come = { step() { c.x = lerp(x0, planeC.x + HX, o.k); c.y = lerp(y0, planeC.y + HY, o.k) + Math.sin(performance.now() / 140) * 8 * o.k; c.rotation = -0.2 * (1 - o.k); } };
+    tweens.add(come);
+    await tween(o, { k: 1 }, api.reduced ? 300 : 650, ease.out);
+    rig.play('flinch', { track: 1 }); snd('play', 'wing_flutter', { pitch: 1.3, gain: 0.8 });
+    if (!api.reduced) await wait(useV ? 650 : 450);
+    tweens.delete(come);
+    // 2. the dive (the clip's own dive plays now)
+    if (useV) waspV.play('wasp-snatch', { at: 1.35, rate: 1.2 });
+    const d = { k: 0 }, x1 = c.x, y1 = c.y;
+    const dive = { step() { c.x = lerp(x1 - planeC.x, 90, d.k) + planeC.x; c.y = lerp(y1 - planeC.y, -70, d.k) + planeC.y; c.rotation = -0.18 * Math.sin(d.k * Math.PI); } };
+    tweens.add(dive);
+    await tween(d, { k: 1 }, api.reduced ? 200 : 420, ease.in);
+    tweens.delete(dive);
+    // 3. the hit
+    rig.play('flinch', { track: 1 }); snd('play', 'tear_rip', { pitch: 1.2, gain: 0.95 }); shake(0.9);
+    if (!api.reduced) { punch(1.12, 650); burst('fx-shred', planeC.x + 40, planeC.y - 40, 0.7, 500); }
+    if (e.lost > 0) {
+      lossPop(planeC.x, planeC.y, e.lost / 100); dropPollen(Math.min(6, 2 + Math.round(e.lost / 40)));
+      const b = spr('wpollen'); b.scale.set(0.8 + Math.min(0.6, e.lost / 300)); b.x = -30; b.y = 150; c.addChild(b);   // the loot, in its legs
+    }
+    snd('play', 'wing_flutter', { pitch: 2.1, gain: 0.7 });
+    // 4. off with it, laughing (the clip's laugh), up and back past her, slow enough to be seen
+    const x2 = c.x - planeC.x, y2 = c.y - planeC.y, a = { k: 0 };
+    const away = { step() { c.x = planeC.x + x2 - 1100 * a.k; c.y = planeC.y + y2 - 380 * a.k - 300 * a.k * a.k; c.rotation = -0.12; } };
+    tweens.add(away);
+    tween(a, { k: 1 }, api.reduced ? 600 : 1500, ease.in).then(() => { tweens.delete(away); tweens.delete(buzz); if (useV) { waspV.detach(); c.destroy({ children: true }); } else { r.destroy(); c.destroy({ children: true }); } });
+    await wait(api.reduced ? 150 : 420);
+  }
+  // "oh no" (v4): a big raindrop falls on her and washes off the last thing she picked up
+  async function rainHit(wp, e) {
+    const d = spr('dew'); d.tint = 0xbfe0ff; d.scale.set(0.9); d.x = planeC.x + 260; d.y = planeC.y - 760; fxC.addChild(d);
+    snd('play', 'dew_plink', { pitch: 0.55, gain: 0.6 });
+    const o = { k: 0 }, x0 = d.x, y0 = d.y, fall = { step() { d.x = lerp(x0, planeC.x + 20, o.k); d.y = lerp(y0, planeC.y - 40, o.k); d.scale.set(0.9, 0.9 + 0.35 * o.k); } };
+    tweens.add(fall); await tween(o, { k: 1 }, 460, ease.in); tweens.delete(fall); d.destroy();
+    burst('fx-splash', planeC.x, planeC.y - 30, 0.9, 600); pieces('dew', planeC.x, planeC.y - 20, 10, 0.12);
+    rig.play('flinch', { track: 1 }); shake(0.45); snd('play', 'dew_plink', { pitch: 0.4 });
+    if (e.lost > 0) { lossPop(planeC.x, planeC.y, e.lost / 100); dropPollen(Math.min(6, 2 + Math.round(e.lost / 30))); }
+    await wait(120);
+  }
+  // a pollen ring (v4): she flies through it in slow motion and the whole pot is multiplied (x2, x3, x5)
+  async function ringPass(it, wp, e) {
+    const s = it && it.list[0];
+    snd('play', 'gold_chime', { pitch: e.x === 5 ? 1.25 : e.x === 3 ? 1.1 : 0.95 });
+    if (s && !s.destroyed) { s.by = undefined; tween(s.scale, { x: s.scale.x * 1.7, y: s.scale.y * 1.7 }, 460, ease.out); tween(s, { alpha: 0 }, 460, ease.in).then(() => s.destroy()); }
+    ring(wp.x, wp.y, 1.5); if (!api.reduced) pieces('fx-spark', wp.x, wp.y, 16, 0.16); burst('fx-pollen', wp.x, wp.y, 0.8, 700);
+    punch(1.08 + e.x * 0.012, 700); shake(0.2 + e.x * 0.06);
+    rig.play('grab', { track: 1 });
+    // the multiplier rises out of the ring and drops into the pot
+    const q = scr(wp.x, wp.y), d = digits('x' + e.x, e.x >= 5 ? 'gold' : 'amber', 120); d.x = clamp(q.x, 130, viewW - 170); d.y = Math.max(230, q.y - 30); hudC.addChild(d);
+    d.scale.set(0.3); await tween(d.scale, { x: 1.2, y: 1.2 }, 280, ease.back); await wait(160);
+    const o = { t: 0 }, x0 = d.x, y0 = d.y, fol = { step() { d.x = lerp(x0, hud.num.x, o.t); d.y = lerp(y0, hud.num.y, o.t); } }; tweens.add(fol);
+    await Promise.all([tween(o, { t: 1 }, 360, ease.inOut), tween(d.scale, { x: 0.45, y: 0.45 }, 360)]); tweens.delete(fol); d.destroy({ children: true });
+    potTarget = e.pot; hudPot(e.pot); dropArrive(true); ring(hud.num.x, hud.num.y, 0.9, hudC);
+    if (e.pot > 0) snd('play', 'tier_hit_1', { gain: 0.5, pitch: 1 + e.x * 0.04 });
+    if (flight) flight.ease(1, 700);
   }
 
   // the fireflies on the tail: one for every doubling, up to 5 drawn
@@ -875,16 +1354,18 @@
   async function sparrows(wp) {
     const flock = [];
     for (let j = 0; j < 4; j++) {
-      const r = sparrowRig(), s = r.view; s.scale.set(0.6); s.x = cam + viewW + 80 + j * 60; s.y = wp.y - 260 - j * 40; s.rig = r; fxC.addChild(s); flock.push(s);
+      const b = anim && anim.has('sparrow') ? anim.loop('sparrow', { phase: true }) : null; let s;
+      if (b) { s = b.sp; s.scale.set(0.58); s.tick = b.tick; } else { const r = sparrowRig(); s = r.view; s.scale.set(0.6); s.rig = r; }
+      s.x = cam + viewW + 80 + j * 60; s.y = wp.y - 260 - j * 40; fxC.addChild(s); flock.push(s);
     }
-    const flap = { step(dt) { flock.forEach(s => { if (!s.destroyed) s.rig.update(dt / 1000); }); } };
+    const flap = { step(dt) { flock.forEach(s => { if (s.destroyed) return; if (s.tick) s.tick(fast ? 2 : 1); else s.rig.update(dt / 1000); }); } };
     tweens.add(flap);
     flock.forEach((s, j) => { const dx = planeC.x + 40 - j * 30 - s.x, dy = planeC.y - 10 + j * 18 - s.y; s.rotation = Math.atan2(dy, dx) + Math.PI; });
     // they home in on where she is now (she keeps moving)
     await Promise.all(flock.map((s, j) => { const x0 = s.x, y0 = s.y, o = { t: 0 }, h = { step() { if (s.destroyed) return; s.x = lerp(x0, planeC.x + 40 - j * 30, o.t); s.y = lerp(y0, planeC.y - 10 + j * 18, o.t); } };
       tweens.add(h); return tween(o, { t: 1 }, 360 + j * 50, ease.in).then(() => tweens.delete(h)); }));
     flock.forEach(s => { tween(s, { rotation: -0.4 }, 200); });
-    flock.forEach((s, j) => tween(s, { x: s.x - 700, y: s.y - 300 - j * 40 }, 700, ease.out).then(() => { tweens.delete(flap); s.rig.destroy(); }));
+    flock.forEach((s, j) => tween(s, { x: s.x - 700, y: s.y - 300 - j * 40 }, 700, ease.out).then(() => { tweens.delete(flap); if (s.rig) s.rig.destroy(); else if (!s.destroyed) s.destroy(); }));
   }
 
   // squash and stretch around a sprite's own base scale K (standard 5.1: anticipation, stretch, heavy landing)
@@ -904,14 +1385,15 @@
     let tipMax = null;
     if (TC) { let bi = -1; TC.tip.forEach((t, i) => { if (t && (bi < 0 || t[0] > TC.tip[bi][0])) bi = i; }); tipMax = { i: bi, x: TC.tip[bi][0], y: TC.tip[bi][1] };
       fx = planeC.x + 140 - (tipMax.x - G.feet[0]) * k; }
-    sp.anchor.set(G.feet[0] / G.w, G.feet[1] / G.h); sp.scale.set(k * dir, k); sp.x = fx; sp.y = fy + 70; sp.alpha = 0; fxC.addChild(sp);
+    const pre = !!(TC && frogWait && frogV.sp.parent); if (pre) fx = frogWait.fx; frogWait = null;   // v4: it has been sitting there, breathing
+    if (!pre) { sp.anchor.set(G.feet[0] / G.w, G.feet[1] / G.h); sp.scale.set(k * dir, k); sp.x = fx; sp.y = fy + 70; sp.alpha = 0; fxC.addChild(sp); }
     const s = spr('frog-sit', 0.5, 1); s.visible = false; s.x = fx; s.y = fy; fxC.addChild(s);    // a stand-in for the clean-up code
     snd('play', 'frog_croak');
     if (flight) flight.ease(0.9, 200);                                  // she glides on toward it while it gets ready
     if (TC) {
       // the drawn tongue: it flies out to where she is about to be, she glides onto its tip, and it reels her in
       frogV.play('frog-tongue', { rate: 1 });
-      await tween(sp, { y: fy, alpha: 1 }, 160, ease.back);
+      if (!pre) await tween(sp, { y: fy, alpha: 1 }, 160, ease.back);
       const V = VIDS['frog-tongue'];
       const tipW = t => { const g = sp.toGlobal({ x: t[0] - G.feet[0], y: t[1] - G.feet[1] }); return world.toLocal(g); };
       if (flight) { tweens.delete(flight); flight = null; }
@@ -921,7 +1403,7 @@
       let stuck = false;
       for (let n = 0; n < 200; n++) {
         await wait(16);
-        const i = Math.floor((V ? V.currentTime : 0) * 24), t = TC.tip[Math.min(i, TC.tip.length - 1)];
+        const i = Math.floor((V ? V.currentTime : 0) * (TC.fps || 24)), t = TC.tip[Math.min(i, TC.tip.length - 1)];
         if (!stuck && i >= tipMax.i - 1) { stuck = true; rig.play('flinch', { track: 1 }); shake(1); tweens.forEach(tw => { if (tw.o === planeC) tweens.delete(tw); }); }
         if (stuck) {
           if (!t || i > tipMax.i + 40) break;
@@ -1025,10 +1507,10 @@
   /* ---------- a round ---------- */
   function clearRound() {
     tweens.forEach(t => { if (t.keep !== true) tweens.delete(t); });
-    if (standV) standV.detach(); if (frogV) frogV.detach(); if (fxV) fxV.detach(); if (popV) popV.detach();
+    [standV, frogV, fxV, popV, guardV, queenV, waspV].forEach(V => { if (V) V.detach(); });
     itemsC.removeChildren(); fxC.removeChildren().forEach(c => c.destroy());
     tailFlies.splice(0).forEach(f => f.destroy());
-    planeC.visible = true; flight = null;
+    planeC.visible = true; flight = null; frogWait = null; landed = false;
     if (!armed) { rig.stop(1); rig.play('rest', { loop: true }); placePlaneInSling(); }   // pulled by hand: she stays in the pouch
     camTarget = 0;
     hudWings(0); hudTail(1);
@@ -1041,7 +1523,22 @@
     const take = () => { const st = j; while (j < events.length && events[j].type !== 'end') j++; j++; return events.slice(st, j); };
     // base flight (or the first throw of a bought feature)
     if (events[0] && events[0].type === 'bonus') { feature = true; await nightIntro(); j = 1; }
+    if (!feature) hudRide(true);
     let res = !feature && events[j] && events[j].type === 'launch' ? await throwOnce(take(), ctx, bank, tail) : { res: 'land', win: 0 };
+    if (res.res === 'night' || res.res === 'honey') hudRide(false);
+    // HONEY HEIST: bought (the book starts with 'hive'), or the queen caught in a day flight (the flight's pot is banked)
+    if (events[j] && events[j].type === 'hive') {
+      const natural = res.res === 'honey';
+      const hv = await hiveRound(events.slice(j), ctx, natural);
+      await wait(300); skipCelebration = false; await hiveTotal(ctx, hv.thrown, hv.opened);
+      await celebrate(ctx);
+      await hiveClose(hv);
+      snd('scene', 'idle');
+      if (hudC.visible) { await tween(hudC, { alpha: 0 }, 260); hudC.visible = false; hudC.alpha = 1; }
+      busyRound = false; rush = 1;
+      if (!vidRest) vidRest = setTimeout(() => vidLoadAll(), 3000);
+      return { feature: true };
+    }
     if (res.res === 'night') {
       feature = true; bank += res.win;
       await nightIntro();
@@ -1051,7 +1548,7 @@
     const bonusEv = events.find(e => e.type === 'bonus'); let flightsTotal = bonusEv ? bonusEv.throws : 3;
     if (feature) setSky(true);
     // the bonus is ONE flight (Lidor 27.11: "it should not start over every time"): the band throws her to the stars, and
-    // between dives a silk strand throws her back up. Only the first dive starts at the sling.
+    // between dives a strong gust lifts her back up (2026-12-04). Only the first dive starts at the sling.
     while (feature && j < events.length && events[j].type === 'launch') {
       const m0 = events[j].m, thisThrow = take();
       flightsTotal += thisThrow.filter(e => e.type === 'ticket' && e.add).length;
@@ -1062,7 +1559,7 @@
       const r = await throwOnce(thisThrow, ctx, bank, tail, { dive: flown, last });
       bank += r.win; flown++;
       if (r.res === 'max') break;
-      if (r.res === 'crash' && !last) await diveRecover(flown);
+      if (!last) await windLift();
     }
     hudFlights(null); hudBase = 0;
     if (feature) { await wait(400); skipCelebration = false; await bonusTotal(ctx, flown); }
@@ -1071,6 +1568,7 @@
     snd('scene', 'idle');
     // one win counter at a time (fixed item 1, review v2): the dew drop counts in the air, the plate in the bar takes over at the end
     if (hudC.visible) { await tween(hudC, { alpha: 0 }, 260); hudC.visible = false; hudC.alpha = 1; }
+    hudRide(false);
     busyRound = false; rush = 1;
     if (!vidRest) vidRest = setTimeout(() => vidLoadAll(), 3000);   // the other clips, in the background after the first round (standard 11.2)
     return { feature };
@@ -1091,6 +1589,7 @@
     { tint: 0x241a04, dim: 0.7,  enter: 'zoom',  ambient: 'all' },       // MAX WIN
   ];
   async function celebrate(ctx) {
+    await lateArt;
     const x = ctx.winX / ctx.cost;
     if (ctx.winX <= 0) return;
     if (x < 1) { rig.play('flinch', { track: 1 }); await wait(150); return; }   // below what it was played for: a small wince, no fanfare
@@ -1102,7 +1601,10 @@
     const layer = new PIX.Container(); hudC.addChild(layer);
     const dim = new PIX.Graphics().rect(0, 0, viewW, viewH).fill({ color: 0xffffff }); dim.tint = SCENES[0].tint; dim.alpha = 0; layer.addChild(dim);
     const amb = new PIX.Container(), fount = new PIX.Container(), stage = new PIX.Container(), title = new PIX.Container(), num = new PIX.Container(), line = new PIX.Container();
-    layer.addChild(amb, fount, stage, title, num, line);
+    const camC = new PIX.Container(); camC.pivot.set(viewW / 2, viewH * 0.55); camC.position.set(viewW / 2, viewH * 0.55);
+    const rays = new PIX.Sprite(raysTex()); rays.anchor.set(0.5); rays.x = viewW / 2; rays.y = viewH * 0.46; rays.blendMode = 'add'; rays.alpha = 0;
+    rays.k = Math.max(viewW, viewH) * 1.15 / 512; rays.scale.set(rays.k);
+    camC.addChild(rays, amb, fount, stage); layer.addChild(camC, title, num, line);
     title.x = num.x = line.x = viewW / 2; title.y = viewH * 0.2; num.y = viewH * 0.38; line.y = viewH * 0.48;
     await tween(dim, { alpha: SCENES[0].dim }, 650, ease.in);            // the light is pulled in before the first tier
     // the pilot steps onto the stage, big, and dances (code motion every frame)
@@ -1139,6 +1641,12 @@
         tween(fl, { alpha: 0 }, 420).then(() => fl.destroy());
       }
       setTier(k); snd('play', k >= TIERS.length ? 'max_win' : 'tier_hit_' + (k + 1));
+      // the camera moment: the rays flare and the view pushes in on her, a little more on every tier (review v2, 7)
+      if (!api.reduced) {
+        const zk = 1.04 + 0.025 * Math.min(k, 5);
+        tween(camC.scale, { x: zk + 0.05, y: zk + 0.05 }, 180, ease.out).then(() => tween(camC.scale, { x: zk, y: zk }, 620, ease.inOut));
+        tween(rays, { alpha: Math.min(0.7, 0.35 + 0.08 * k) }, 240); rays.scale.set(rays.k * 1.3); tween(rays.scale, { x: rays.k, y: rays.k }, 700, ease.out);
+      }
       await wait(260);
       for (let j = 0; j < 14 + k * 6; j++) spawnSeed(fount, true);
     };
@@ -1164,6 +1672,7 @@
       if (v !== last) { if (this.t - (this.tk || 0) > 90 && p < 1) { this.tk = this.t; snd('play', 'tick', { pitch: 1 + p * 0.5 }); } last = v; num.removeChildren().forEach(c => c.destroy({ children: true })); const d = digits(fmt(cur) + 'x', MAT(xs), 92 + 60 * Math.sqrt(Math.min(xs, 50) / 50)); fitW(d, viewW * 0.74); num.addChild(d); }
       if (p > 0.65 && !api.reduced) num.scale.set(1 + 0.04 * Math.sin(this.t / 60));
       // the title breathes and sways; the pilot dances (hop, squash, lean) in code
+      rays.rotation += dt * 0.00012;
       if (titleSpr && !titleSpr.destroyed) { titleSpr.y = Math.sin(this.t / 420) * 8; titleSpr.rotation = Math.sin(this.t / 700) * 0.03; }
       const hp = (this.t % 560) / 560, hop = Math.abs(Math.sin(hp * Math.PI));
       if (useV) hero.y = (viewH - padW) * 0.99;                     // the clip dances; the code only keeps her on the stage
@@ -1194,19 +1703,44 @@
     hudPot(Math.round(ctx.winX * 100 / ctx.cost), false);
     for (let t = 0; t < 2100 && !tapped && !(rush > 1 && t > 500); t += 50) await wait(50);
     tweens.delete(step); skipCelebration = false;
+    if (useV && standV.vid && standV.name === 'pilot-dance') {
+      const d = VID.clips['pilot-dance'].dur, v = standV.vid, left = (d - v.currentTime) / (standV.rate || 1) * spd();
+      if (left < 1.2) { standV.loop = false; v.loop = false; for (let t = 0; t < left * 1000 + 120 && standV.on; t += 40) await wait(40); }
+      else standV.play('pilot-dance', { at: Math.max(0, d - 0.2) });
+    }
     await tween(layer, { alpha: 0 }, 300);
     if (useV) standV.detach();                             // the clip's sprite is reused, not destroyed with the scene
     layer.destroy({ children: true }); rig.stop(1); planeC.visible = true;
     [hud.bubble, hud.num, hud.tail, hud.wings].forEach((h, i) => { h.visible = hudWas[i]; });
     marker.hidden = true; marker.classList.remove('on'); snd('moment', null);
   }
+  let raysT = null;
+  function raysTex() {
+    if (raysT) return raysT;
+    const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+    const gr = g.createRadialGradient(256, 256, 20, 256, 256, 256); gr.addColorStop(0, 'rgba(255,240,190,0.6)'); gr.addColorStop(0.3, 'rgba(255,224,140,0.22)'); gr.addColorStop(0.75, 'rgba(255,210,110,0)');
+    g.filter = 'blur(5px)'; g.fillStyle = gr; const N = 16;
+    for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2, w = Math.PI / N * (i % 2 ? 0.45 : 0.7); g.beginPath(); g.moveTo(256, 256); g.arc(256, 256, 256, a - w, a + w); g.closePath(); g.fill(); }
+    raysT = PIX.Texture.from(c); return raysT;
+  }
   // a line of text drawn on a canvas in the game's font (the shared PixiJS build has no Text)
+  // v6 (Stake: "standard fonts" read as generic): every fixed caption is a painted picture in the lettering of the leaf tags
+  // (art/v6/lettering-*.png). What changes with the round (counts, the names of the floors, the rules of a bonus) is drawn
+  // with the display font in the same look: cream to yellow letters, a dark green outline, a thin amber rim.
+  const CAP6 = { 'HIGHER!': 'cap6-higher', 'SNATCHED!': 'cap6-snatched', 'TOTAL WIN': 'cap6-total', 'THE QUEEN!': 'cap6-queen', '+1 THROW': 'cap6-throw',
+    'GUSTS LEFT': 'cap6-gusts', 'LAST GUST': 'cap6-lastgust', 'THROWS LEFT': 'cap6-throws', 'HIVE WIN': 'cap6-hivewin',
+    'Caught a breeze!': 'line-1', 'Above the dandelions': 'line-2', 'The sparrows are jealous': 'line-3', 'They will sing about this flight': 'line-4' };
   function textSprite(str, px) {
-    const k = 2, c = document.createElement('canvas'), g = c.getContext('2d'), font = '600 ' + px * k + 'px Fredoka, sans-serif';
-    g.font = font; const w = Math.ceil(g.measureText(str).width) + 16 * k; c.width = w; c.height = Math.ceil(px * 1.5 * k);
+    const cap = CAP6[str];
+    if (cap && tex[cap]) { const s = spr(cap); s.scale.set(px * (/^line-/.test(cap) ? 1.5 : 1.42) / s.texture.height); return s; }
+    const k = 2, c = document.createElement('canvas'), g = c.getContext('2d'), font = px * k + 'px "Lilita One", Fredoka, sans-serif';
+    g.font = font; const w = Math.ceil(g.measureText(str).width) + 22 * k; c.width = w; c.height = Math.ceil(px * 1.6 * k);
     g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-    g.lineWidth = 7 * k; g.strokeStyle = '#6b3a12'; g.strokeText(str, w / 2, c.height / 2);
-    g.fillStyle = '#fff6e0'; g.fillText(str, w / 2, c.height / 2);
+    const y = c.height / 2, lw = Math.max(5, px * 0.2) * k;
+    g.lineWidth = lw + 3 * k; g.strokeStyle = '#c9872b'; g.strokeText(str, w / 2, y);        // the amber rim
+    g.lineWidth = lw; g.strokeStyle = '#2a4612'; g.strokeText(str, w / 2, y);                // the dark green outline
+    const fill = g.createLinearGradient(0, y - px * 0.5 * k, 0, y + px * 0.5 * k); fill.addColorStop(0, '#fffbe6'); fill.addColorStop(0.55, '#fff1b8'); fill.addColorStop(1, '#ffd45e');
+    g.fillStyle = fill; g.fillText(str, w / 2, y);
     const s = new PIX.Sprite(PIX.Texture.from(c)); s.anchor.set(0.5); s.scale.set(1 / k); return s;
   }
   // above what it was played for, under the first tier (standard 7.2): ~1.6 s, skippable. She cheers, the meadow bursts
@@ -1259,11 +1793,12 @@
     flightsC.removeChildren().forEach(c => c.destroy());
     if (left == null) { flightsC.visible = false; return; }
     flightsC.visible = true; flightsC.x = 30; flightsC.y = 150 + Math.max(0, hud.bubble.y - 92);
-    const t = textSprite(left > 0 ? 'BOUNCES LEFT' : 'LAST DIVE', 26); t.anchor.set(0, 0.5); flightsC.addChild(t);
+    const t = textSprite(left > 0 ? 'GUSTS LEFT' : 'LAST GUST', 26); t.anchor.set(0, 0.5); flightsC.addChild(t);
     for (let k = 0; k < total - 1; k++) { const g = spr('glider', 0, 0.5); g.scale.set(0.12); g.x = k * 96; g.y = 44; g.alpha = k < left ? 1 : 0.25; flightsC.addChild(g); }
   }
   // the end of the bonus: a total card with the pilot, before the tier celebration (standard 7.2)
   async function bonusTotal(ctx, flights) {
+    await lateArt;
     const c = new PIX.Container(); hudC.addChild(c);
     const dim = new PIX.Graphics().rect(0, 0, viewW, viewH).fill({ color: 0x0e1630 }); dim.alpha = 0; c.addChild(dim);
     tween(dim, { alpha: 0.6 }, 300);
@@ -1281,10 +1816,11 @@
     await tween(c, { alpha: 0 }, 300); c.destroy({ children: true });
   }
   async function nightIntro() {
+    await lateArt;
     const cap = spr('cap-night'); cap.scale.set(0.1); cap.x = viewW / 2; cap.y = viewH * 0.2; hudC.addChild(cap);   // above the beetle, not on her
     snd('moment', 'feature'); snd('play', 'night_start');
     await tween(cap.scale, { x: 0.8, y: 0.8 }, 500, ease.back);
-    const lines = [textSprite('The night band throws you to the stars', 34), textSprite('Higher is worth more: x3  x2  x1', 34), textSprite('Each bounce on the silk flies higher', 30), textSprite('PRESS PLAY TO CONTINUE', 24)];
+    const lines = [textSprite('The night band throws you to the stars', 34), textSprite('Higher is worth more: x3  x2  x1', 34), textSprite('The wind carries you up and down: catch it high', 30), textSprite('PRESS PLAY TO CONTINUE', 24)];
     lines.forEach((t, k) => { t.x = viewW / 2; t.y = viewH * 0.2 + 80 + k * 46; t.alpha = 0; hudC.addChild(t); tween(t, { alpha: 1 }, 300); });
     skipCelebration = false;
     for (let t = 0; t < 2600 && !skipCelebration; t += 50) await wait(50);
@@ -1305,7 +1841,8 @@
     night = on;
     const paint = k => {                          // k = 0 day, 1 night
       const t = mixC(0xffffff, 0x6f7fb8, k);
-      [far, mid, ground, near].forEach(s => s.setTint(t)); [...fgPieces, sling.back, sling.front].forEach(s => { s.tint = t; });
+      [far, mid, ground, near].forEach(s => s.setTint(t)); [...fgPieces, sling.back, sling.front, soil].forEach(s => { s.tint = t; });
+      if (meadow) meadow.night(t, k);
       sky.visible = k < 1; nightSky.visible = k > 0; nightSky.alpha = k; sky.alpha = 1;
     };
     if (duskT) { tweens.delete(duskT); duskT = null; }
@@ -1339,15 +1876,18 @@
   /* ---------- per frame ---------- */
   function frame(tk) {
     const dt = tk.deltaMS;
+    if (anim) { anim.step(dt); anim.update(fast ? 2 : 1); }
     tweens.forEach(t => t.step(dt * rush));
     if (glideV) {
-      if (!glideV.on && !vidBlocked && glideV.ready('pilot-fly')) glideV.play('pilot-fly', { loop: true });
+      const atRest = !busyRound && !pulling && !landed;
+      if (!glideV.on && !vidBlocked && glideV.ready('pilot-fly')) glideV.play(atRest && glideV.ready('pilot-idle') ? 'pilot-idle' : 'pilot-fly', { loop: true });
+      else if (atRest && glideV.name === 'pilot-fly' && glideV.loop && idleT > 1.2 && glideV.ready('pilot-idle') && Math.abs(planeC.x - (sling.rest.x + 14)) < 4) glideV.play('pilot-idle', { loop: true });   // the wait clip arrived after the flight loop had started
       glideV.update();
       if (glideV.shown && !glideV.fitted) fitGlide();
       const on = glideV.shown && !vidBlocked; glideV.sp.visible = on; rig.view.visible = !on;
     }
     if (standV) { standV.update(); if (standV.sp.parent) standV.sp.visible = standV.shown && !vidBlocked && standV.sp.parent.visible !== false; }
-    for (const V of [frogV, fxV, popV]) if (V) { V.update(); if (V.sp.parent) V.sp.visible = V.shown && !vidBlocked; }
+    for (const V of [frogV, fxV, popV, guardV, queenV, waspV]) if (V) { V.update(); if (V.sp.parent) V.sp.visible = V.shown && !vidBlocked; }
     idleT += dt / 1000;
     // the camera follows the glider with a look-ahead
     if (busyRound) camTarget = Math.max(0, planeC.x - viewW * 0.34);
@@ -1357,8 +1897,12 @@
     camY = lerp(camY, camYT, Math.min(1, dt / 130));
     // zoom in around the beetle while a round is on, back out at rest; the beetle stays where the plain camera put her,
     // drawn a little toward the middle as the zoom grows, and the view never shows below the ground picture
-    const zt = busyRound && planeC.visible ? flyZoom() : 1;
-    zoom = lerp(zoom, zt, Math.min(1, dt / 450)); if (!busyRound && Math.abs(zoom - 1) < 0.003) zoom = 1;
+    // v6.1: pulled back, the camera leans in on her (up to 8% at the last notch) and lets go with the shot. The same when
+    // the PLAY button or autoplay pulls the band by itself (autoPull, throwOnce): most players press PLAY
+    const autoK = busyRound ? autoPull : 0, pullK = pulling && pulling.L > 30 ? clamp((pulling.L - 30) / (NOTCH[2] - 30), 0, 1) : autoK;
+    const pullZ = pullK > 0 && !api.reduced ? 1 + 0.08 * pullK : 1;
+    const zt = busyRound && planeC.visible && !autoK ? flyZoom() : pullZ;
+    zoom = lerp(zoom, zt, Math.min(1, dt / (pulling || autoK ? 240 : 450))); if (!busyRound && !pulling && Math.abs(zoom - 1) < 0.003) zoom = 1;
     const Z = zoom * zoomPunch, px = planeC.x - cam, py = planeC.y, sxN = px, syN = py + oy - camY;
     const kz = flyZoom() > 1.001 ? clamp((zoom - 1) / (flyZoom() - 1), 0, 1) : 0;
     let tx = sxN + (viewW * 0.4 - sxN) * 0.5 * kz, ty = syN + ((viewH - padW) * 0.5 - syN) * 0.6 * kz;
@@ -1370,7 +1914,13 @@
       starsC.children.forEach(t => { const W = viewW + 200; t.x = ((t.wx * W - cam * 0.25) % W + W) % W - 100; t.y = t.wy + camY * 0.6; t.alpha = 0.5 + 0.5 * Math.sin(idleT * 2.4 + t.ph); });
       floorHud();
     }
-    ground.scroll(cam); sky.scroll(cam * 0.04 + idleT * 14);
+    ground.scroll(cam); sky.scroll(cam * 0.04 + idleT * 5);       // v6: the painted sky only creeps; the single clouds do the drifting
+    if (meadow) {
+      const flying = busyRound && planeC.visible && !skyMode && planeC.parent === world;
+      if (dt > 0) { heroVX = lerp(heroVX, flying ? (planeC.x - heroX0) / dt * 1000 : 0, Math.min(1, dt / 90)); heroX0 = planeC.x; }
+      meadow.update(api.reduced ? Math.min(dt, 0.5) * 0.04 : dt * (rush < 1 ? rush : 1), cam, { x: planeC.x, y: planeC.y, vx: heroVX, on: flying && Math.abs(heroVX) > 60 });
+      mdw.back.y = mdw.near.y = mdw.life.y = 0;
+    }
     if (nightSky.visible) nightSky.x = viewW / 2 - Math.min(70, cam * 0.004) + Math.sin(idleT * 0.2) * 6;
     far.scroll(cam * 0.15 + Math.sin(idleT * 0.4) * 6); mid.scroll(cam * 0.42 + Math.sin(idleT * 0.7) * 10);
     // the giant plants pass rarely, and turn see-through while they cross in front of her
@@ -1378,23 +1928,375 @@
       p.x = (((p.off * viewW * 2 - cam * 1.7) % SPAN) + SPAN) % SPAN - 500;
       p.alpha = busyRound ? clamp((Math.abs(p.x - bx) - 90) / 260, 0.22, 1) : 1; }); }
     near.scroll(cam * 0.82);
+    // v4 (like Cut n Crash): in a day flight the pot rides just over the beetle
+    if (rideHud && planeC.visible) {
+      const q = scr(planeC.x, planeC.y), tx = clamp(q.x, 170, viewW - 170), ty = clamp(q.y - 175, 120, viewH - padW - 60), kk = Math.min(1, dt / 70);
+      hud.num.x = lerp(hud.num.x, tx, kk); hud.num.y = lerp(hud.num.y, ty, kk); hud.bubble.x = hud.num.x; hud.bubble.y = hud.num.y - 2;
+      hud.tail.x = hud.num.x + 165; hud.tail.y = hud.num.y; hud.wings.x = hud.num.x; hud.wings.y = hud.num.y - 72;
+    }
     // items breathe while they wait (standard 5.3)
     // what is ahead of the beetle leans toward her as she comes near (a pull you can see before the pick), and glows bigger
     const mg = busyRound && planeC.visible ? Math.min(1, dt / 16) : 0;
     for (const s of itemsC.children) if (s.by !== undefined) {
       if (s.k0 === undefined) s.k0 = s.scale.x;
       if (mg) { const dx = planeC.x - s.x, dy = planeC.y - s.by, d = Math.hypot(dx, dy);
-        if (d < 260) { const f = 0.09 * (1 - d / 260) * mg; s.x += dx * f; s.by += dy * f; s.scale.set(s.k0 * (1 + 0.35 * (1 - d / 260))); } }
-      s.y = s.by + Math.sin(idleT * 5.2 + s.ph) * 3; s.rotation = Math.sin(idleT * 4.2 + s.ph) * 0.12;
+        if (d < 260) { const f = (s.decoy ? (s.missed ? 0 : 0.02) : 0.09) * (1 - d / 260) * mg; s.x += dx * f; s.by += dy * f; s.scale.set(s.k0 * (1 + 0.35 * (1 - d / 260))); } }
+      s.y = s.by + Math.sin(idleT * 5.2 + s.ph) * 3; s.rotation = Math.sin(idleT * 4.2 + s.ph) * 0.12 + (s.wob || 0) * Math.sin(idleT * 18 + s.ph) * 0.6;
+      if (s.halo && !s.halo.destroyed) { const h = s.halo; h.x = s.x; h.y = s.y; h.rotation += dt * 0.0011; h.scale.set(s.scale.x * h.k * (1 + 0.07 * Math.sin(idleT * 3 + s.ph))); }
+    }
+    if (busyRound && planeC.visible && !skyMode && planeC.parent === world && rootC.visible && !api.reduced && Math.abs(heroVX) > 250 && (trailT += dt) > 85) {
+      trailT = 0; const p = spr('pollen'); p.scale.set(0.045 + Math.random() * 0.05); p.alpha = 0.75; p.x = planeC.x - 95 + Math.random() * 20; p.y = planeC.y + 18 + Math.random() * 26; world.addChildAt(p, world.getChildIndex(planeC));
+      tween(p, { alpha: 0, y: p.y + 26 + Math.random() * 20, x: p.x - 30 }, 620, ease.out).then(() => { if (!p.destroyed) p.destroy(); });
     }
     tailFlies.forEach((f, k) => { f.x = -150 - k * 52 + Math.sin(idleT * 6 + f.ph) * 6; f.y = -18 + Math.cos(idleT * 7 + f.ph) * 8; });
     if (!busyRound && !pulling) { tags.forEach((t, k) => { t.y = sling.tipB.y - 90 + Math.sin(idleT * 2 + k) * 3; }); }
-    if (gauge) { const want = (!busyRound || pulling) && !skyMode ? 1 : 0; gauge.alpha = lerp(gauge.alpha, want, Math.min(1, dt / 160)); gauge.visible = gauge.alpha > 0.02;
-      gauge.children.forEach(c => { if (c.n === gaugeSel) c.dot.scale.set(0.32 * (1 + 0.12 * Math.sin(idleT * 5))); }); }
+
   }
 
 
-  /* ---------- the replay card, with the fields of Stake's sample (fixed item 18; social wording on Stake.us) ---------- */
+  /* ---------- HONEY HEIST (2026-12-05, docs/בונוס-כוורת.md, direction A "inside the hive") ----------
+   * The beetle is thrown into a wall of honeycomb, 5 rows x 6 cells. Every throw crosses it from left to right, one cell
+   * per column (the book's path), smashing the sealed cells: pollen (a value), a jackpot sign (three of one win it) or royal
+   * jelly (one more throw). A guard bee may stop a throw. Everything comes from the book's events; the scene only shows them. */
+  const JPS = ['mini', 'minor', 'major', 'grand'], JPX = { mini: 10, minor: 50, major: 500, grand: 5000 };
+  let hive = null;
+  function hiveBuild() {
+    const W = viewW, H = viewH - padW, wide = W > H * 1.05;
+    const c = new PIX.Container(); c.scale.set(scale); app.stage.addChildAt(c, app.stage.getChildIndex(hudC));
+    const bg = spr(wide ? 'hive-wide' : 'hive-tall'); bg.scale.set(Math.max(viewW / bg.texture.width, viewH / bg.texture.height) * 1.04); bg.x = viewW / 2; bg.y = viewH / 2; c.addChild(bg);
+    const hv = { c, bg, W, H, wide, P: {}, cells: [] };
+    // the four jackpot plaques: MINI .. GRAND left to right (a phone: GRAND on top, the three under it)
+    const top = new PIX.Container(); c.addChild(top);
+    const plaque = (j, x, y, w) => {
+      const p = new PIX.Container(); p.x = x; p.y = y; top.addChild(p);
+      const s = spr('jp-' + j); s.scale.set(w / s.texture.width); p.addChild(s);
+      const h = s.height, g = j === 'grand' ? 0.1 : 0;
+      const v = digits(JPX[j].toLocaleString('en-US').replace(/,/g, '') + 'x', j === 'mini' || j === 'minor' ? 'amber' : 'gold', h * 0.2); v.y = h * (0.06 + g * 0.5); fitW(v, w * 0.5); p.addChild(pill(v, h * 0.2 * v.scale.y), v);
+      const slots = [];
+      for (let k = 0; k < 3; k++) { const d = spr('coin-' + j); d.scale.set(h * 0.13 / d.texture.height); d.x = (k - 1) * h * 0.16; d.y = h * (0.25 + g * 0.4); d.alpha = 0.3; d.tint = 0x6a5a40; p.addChild(d); slots.push(d); }
+      hv.P[j] = { c: p, s, slots, h, w, v };
+      return h;
+    };
+    let boardTop;
+    if (wide) {
+      const pw = Math.min(W * 0.9 / 4.45, 340), gw = pw * 1.18, gap = pw * 0.06, total = pw * 3 + gw + gap * 3;
+      let x = (W - total) / 2; const hs = {};
+      for (const j of JPS) { const w = j === 'grand' ? gw : pw; hs[j] = w; x += w / 2; plaque(j, x, 0, w); x += w / 2 + gap; }
+      const hg = hv.P.grand.h; JPS.forEach(j => { hv.P[j].c.y = 12 + hg / 2 + (j === 'grand' ? 0 : (hg - hv.P[j].h) * 0.25); });
+      boardTop = 12 + hg + 4;
+    } else {
+      const gw = Math.min(W * 0.62, 420), pw = Math.min(W * 0.94 / 3.15, 330);
+      const hg = plaque('grand', W / 2, 0, gw); hv.P.grand.c.y = 16 + hg / 2;
+      ['mini', 'minor', 'major'].forEach((j, k) => { const h = plaque(j, W / 2 + (k - 1) * pw * 1.05, 0, pw); hv.P[j].c.y = 16 + hg + 4 + h / 2; });
+      boardTop = 16 + hg + 8 + hv.P.mini.h;
+    }
+    // the board: pointy hexes, odd rows half a cell to the right; lower rows drawn over upper ones (the wax rim shows)
+    const sideW = wide ? W * 0.19 : 0, under = wide ? 0 : 150;
+    const availW = (W - sideW * 2) * 0.96, availH = H - boardTop - 20 - under;
+    const cw = Math.min(availW / 5.95, availH / 4.1, 250), ch = cw * 260 / 241, dx = cw * 0.9, dy = ch * 0.7;
+    const bd = new PIX.Container(); bd.x = W / 2; bd.y = boardTop + 10 + availH / 2 - ch * 0.04; c.addChild(bd);
+    Object.assign(hv, { bd, cw, ch, dx, dy, ck: cw / 241 });
+    hv.pos = (r, col) => ({ x: (col - 2.75 + (r % 2) * 0.5) * dx, y: (r - 2) * dy });
+    for (let r = 0; r < 5; r++) {
+      hv.cells.push([]);
+      for (let col = 0; col < 6; col++) {
+        const q = hv.pos(r, col), cl = new PIX.Container(); cl.x = q.x; cl.y = q.y; bd.addChild(cl);
+        const s = spr('cell'); s.scale.set(hv.ck); cl.addChild(s); cl.seal = s; cl.ph = Math.random() * 6.28;
+        hv.cells[r].push(cl);
+      }
+    }
+    hv.fly = new PIX.Container(); bd.addChild(hv.fly);           // the beetle and everything that flies over the cells
+    hv.fx = new PIX.Container(); c.addChild(hv.fx);
+    // the counters: throws left (left of the board on a wide screen, under it on a phone) and the win so far
+    const cnt = (label, x, y) => { const o = new PIX.Container(); o.x = x; o.y = y; c.addChild(o); const t = textSprite(label, 30); t.y = -58; o.addChild(t); o.num = new PIX.Container(); o.addChild(o.num); return o; };
+    const cy = wide ? bd.y : H - under / 2 - 4;
+    hv.throwsC = cnt('THROWS LEFT', wide ? sideW * 0.62 : W * 0.27, cy);
+    hv.winC = cnt('HIVE WIN', wide ? W - sideW * 0.62 : W * 0.73, cy);
+    hv.setThrows = (n, pop) => { hv.throwsC.num.removeChildren().forEach(o => o.destroy({ children: true })); hv.throwsC.num.addChild(digits(String(Math.max(0, n)), 'amber', 92));
+      if (pop && !api.reduced) { hv.throwsC.num.scale.set(1.5); tween(hv.throwsC.num.scale, { x: 1, y: 1 }, 360, ease.back); } };
+    hv.setWin = (h, pop) => { const x = h / 100; hv.winC.num.removeChildren().forEach(o => o.destroy({ children: true })); const d = digits(fmt(x) + 'x', MAT(x), 80); fitW(d, wide ? sideW * 1.05 : W * 0.42); hv.winC.num.addChild(d);
+      if (pop && !api.reduced) { hv.winC.num.scale.set(1.25); tween(hv.winC.num.scale, { x: 1, y: 1 }, 280, ease.back); } };
+    // the sealed cells glint now and then (the wax catches the light)
+    hv.tick = { a: 0, step(dt) { this.a += dt; for (const row of hv.cells) for (const cl of row) if (cl.seal && !cl.open) cl.seal.tint = mixC(0xffffff, 0xfff0c0, 0.5 + 0.5 * Math.sin(this.a / 700 + cl.ph)); } };
+    tweens.add(hv.tick);
+    return hv;
+  }
+  // from a point in one container to another (the board, the plaques and the fx layer each have their own space)
+  const hvTo = (from, x, y, to) => to.toLocal(from.toGlobal({ x, y }));
+  // a dark pill behind a number, so amber digits read on the amber honey
+  function pill(d, h) { const w = d.width, g = new PIX.Graphics().roundRect(-w / 2 - h * 0.28, -h * 0.62, w + h * 0.56, h * 1.24, h * 0.62).fill({ color: 0x2a1200, alpha: 0.72 }); g.x = d.x; g.y = d.y; return g; }
+  function hiveShards(hv, x, y, k) {           // the wax breaks: shards and honey drops thrown out, falling
+    if (api.reduced) return;
+    const names = ['shard-1', 'shard-2', 'shard-3', 'shard-4', 'shard-2', 'shard-3', 'drop-1', 'drop-2', 'drop-2'];
+    names.forEach(n => {
+      const p = spr(n); p.scale.set(hv.ck * (n.startsWith('drop') ? 0.42 : 0.5) * k * (0.6 + Math.random() * 0.6)); p.x = x; p.y = y; p.rotation = Math.random() * 6.28; hv.fly.addChild(p);
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6, sp = (0.35 + Math.random() * 0.5) * k, vx = Math.cos(a) * sp + 0.15, vy = Math.sin(a) * sp, vr = (Math.random() - 0.5) * 0.02;
+      const t = { a: 0, step(dt) { if (p.destroyed) { tweens.delete(t); return; } this.a += dt; p.x += vx * dt; p.y += (vy + 0.0016 * this.a) * dt; if (!n.startsWith('drop')) p.rotation += vr * dt;
+        p.alpha = Math.max(0, 1 - Math.max(0, this.a - 500) / 500); if (this.a > 1000) { tweens.delete(t); p.destroy(); } } };
+      tweens.add(t);
+    });
+  }
+  function hiveRing(parent, x, y, k, tint = 0xffd77a) {
+    if (api.reduced) return;
+    const r = spr('fx-spark'); r.blendMode = 'add'; r.tint = tint; r.alpha = 0.9; r.x = x; r.y = y; r.scale.set(k * 0.15); parent.addChild(r);
+    tween(r.scale, { x: k, y: k }, 320, ease.out); tween(r, { alpha: 0, rotation: 0.9 }, 360, ease.in).then(() => r.destroy());
+  }
+  // one cell smashed: the wax cracks, the open cell shows what it held
+  function hiveSmash(hv, e, st) {
+    const cl = hv.cells[e.r][e.c]; cl.open = true;
+    const seal = cl.seal; cl.seal = null; seal.destroy();
+    const o = spr('cell-open'); o.scale.set(hv.ck); cl.addChildAt(o, 0);
+    if (!api.reduced) { cl.scale.set(1.12, 0.9); tween(cl.scale, { x: 1, y: 1 }, 300, ease.back); }
+    hiveShards(hv, cl.x, cl.y, 1); hiveRing(hv.fly, cl.x, cl.y, 0.9);
+    snd('play', 'acorn_crack', { pitch: 0.9 + Math.random() * 0.25 });
+    const fy = -hv.ch * 0.06;
+    if (e.k === 'v') {
+      const x = e.v / 100, big = e.v >= 2500;
+      const b = spr(big ? 'hpollen-1' : e.v >= 500 ? 'hpollen-3' : 'hpollen-2'); b.scale.set(hv.cw * (big ? 0.5 : e.v >= 500 ? 0.48 : 0.4) / b.texture.width); b.y = fy - hv.ch * 0.08; cl.addChild(b);
+      const dh = hv.cw * (big ? 0.3 : 0.26), d = digits(String(x) + 'x', MAT(x), dh); d.y = fy + hv.ch * 0.2; const pl = pill(d, dh); cl.addChild(pl, d);
+      [b, pl, d].forEach(s => { if (!api.reduced) { const k = s.scale.x; s.scale.set(k * 0.2); tween(s.scale, { x: k, y: k }, 340, ease.back); } });
+      snd('play', big ? 'gold_chime' : 'pollen_pop', { pitch: 1 + Math.min(0.5, x / 50) });
+      if (big) { shake(0.4); hiveRing(hv.fly, cl.x, cl.y, 1.6, 0xfff0a0); }
+      st.pot = e.pot; hv.setWin(st.bank + st.pot, true);
+    } else if (e.k === 'jelly') {
+      const jl = spr('jelly'); jl.scale.set(hv.cw * 0.36 / jl.texture.width); jl.y = fy; cl.addChild(jl);
+      snd('play', 'dew_plink', { pitch: 1.2 }); hiveRing(hv.fly, cl.x, cl.y, 1.2, 0xfff4c0);
+      if (e.add) {                                       // a copy flies to the throws counter, which takes one more
+        const f = spr('jelly'), q = hvTo(cl, 0, fy, hv.fx); f.scale.set(jl.scale.x * hv.bd.scale.x); f.x = q.x; f.y = q.y; hv.fx.addChild(f);
+        const t = hvTo(hv.throwsC, 0, 0, hv.fx);
+        tween(f, { x: t.x, y: t.y }, 620, ease.inOut).then(() => { f.destroy(); st.left += 1; hv.setThrows(st.left, true); snd('play', 'wing_flutter', { pitch: 1.3 });
+          const p = textSprite('+1 THROW', 34); const q2 = hvTo(hv.throwsC, 0, -110, hv.fx); p.x = q2.x; p.y = q2.y; hv.fx.addChild(p); tween(p, { y: p.y - 50 }, 900, ease.out); wait(700).then(() => tween(p, { alpha: 0 }, 300)).then(() => p.destroy()); });
+      }
+    } else if (e.k === 'jp') {
+      const cn = spr('coin-' + e.j); cn.scale.set(hv.cw * 0.6 / cn.texture.width); cn.y = fy; cl.addChild(cn);
+      if (!api.reduced) { const k = cn.scale.x; cn.scale.set(k * 0.2); tween(cn.scale, { x: k, y: k }, 340, ease.back); }
+      snd('play', 'gold_chime', { pitch: 0.85 + JPS.indexOf(e.j) * 0.08 });
+      // a copy flies up into its slot on the plaque; two of three makes the plaque tremble (one more wins it)
+      const P = hv.P[e.j], slot = P.slots[e.have - 1], f = spr('coin-' + e.j), q = hvTo(cl, 0, fy, hv.fx), t = hvTo(P.c, slot.x, slot.y, hv.fx);
+      f.scale.set(cn.scale.x * hv.bd.scale.x); f.x = q.x; f.y = q.y; hv.fx.addChild(f);
+      const k1 = slot.height / f.texture.height * P.c.scale.y;
+      st.flying = (st.flying || 0) + 1;
+      return Promise.all([tween(f, { x: t.x, y: t.y }, 560, ease.inOut), tween(f.scale, { x: k1, y: k1 }, 560, ease.inOut)]).then(() => {
+        f.destroy(); st.flying--; slot.alpha = 1; slot.tint = 0xffffff; const k = slot.scale.x;
+        if (!api.reduced) { slot.scale.set(k * 1.7); tween(slot.scale, { x: k, y: k }, 360, ease.back); }
+        hiveRing(P.c, slot.x, slot.y, 0.5); snd('play', 'notch_click', { pitch: 1.3 });
+        if (e.have === 2 && !api.reduced) { P.near = true; }
+      });
+    }
+    return Promise.resolve();
+  }
+  // three signs of one jackpot: the plaque comes to the middle, big, the coins rain
+  async function hiveJackpot(hv, e) {
+    const P = hv.P[e.j], L = new PIX.Container(); hudC.addChild(L); P.near = false;
+    const dim = new PIX.Graphics().rect(0, 0, viewW, viewH).fill({ color: 0x1a0c00 }); dim.alpha = 0; L.addChild(dim); tween(dim, { alpha: 0.6 }, 260);
+    const grand = e.j === 'grand';
+    snd('moment', 'big'); snd('play', grand ? 'max_win' : e.j === 'major' ? 'tier_hit_4' : 'tier_hit_3'); shake(grand ? 1 : 0.7);
+    // social mode (Stake.us wording): no JACKPOT! picture, the prize's name in the game's lettering instead
+    const cap = api.social ? textSprite(e.j.toUpperCase() + ' PRIZE!', 64) : spr('cap-jackpot'); cap.x = viewW / 2; cap.y = viewH * 0.2; L.addChild(cap); const ck = api.social ? 0.5 : Math.min(0.75, viewW * 0.8 / cap.texture.width); cap.scale.set(ck * 2.2); cap.alpha = 0;
+    tween(cap, { alpha: 1 }, 220); tween(cap.scale, { x: ck, y: ck }, 520, ease.back);
+    const big = new PIX.Container(), s = spr('jp-' + e.j), pk = Math.min(viewW * 0.5, 620) / s.texture.width; s.scale.set(pk); big.addChild(s);
+    const d = digits(String(e.pay / 100) + 'x', 'gold', s.height * 0.22); d.y = s.height * (0.08 + (grand ? 0.05 : 0)); fitW(d, s.width * 0.55); big.addChild(d);
+    const q = hvTo(P.c, 0, 0, hudC); big.x = q.x; big.y = q.y; big.scale.set(P.w / s.width); L.addChild(big);
+    tween(big, { x: viewW / 2, y: viewH * 0.52 }, 520, ease.out); tween(big.scale, { x: 1, y: 1 }, 620, ease.back);
+    // the rain of its coins
+    const rain = { a: 0, n: 0, step(dt) { this.a += dt; while (this.n * 45 < this.a && this.a < 2000 && !api.reduced) { this.n++;
+      const c = spr('coin-' + e.j); c.scale.set(0.18 + Math.random() * 0.2); c.x = viewW / 2 + (Math.random() - 0.5) * 200; c.y = viewH * 0.55; L.addChildAt(c, 1);
+      const vx = (Math.random() - 0.5) * 1.3, vy = -(1.2 + Math.random() * 0.9); c.t = 0;
+      const ct = { step(dt2) { if (c.destroyed) { tweens.delete(ct); return; } c.t += dt2; c.x += vx * dt2 * 0.6; c.y += (vy + 0.0022 * c.t) * dt2 * 0.6; c.rotation += 0.004 * dt2; if (c.t > 2600) { tweens.delete(ct); c.destroy(); } } }; tweens.add(ct); } } };
+    tweens.add(rain);
+    skipCelebration = false;
+    for (let t = 0; t < (grand ? 3400 : 2300) && !skipCelebration; t += 50) await wait(50);
+    skipCelebration = false; tweens.delete(rain);
+    // the plaque goes home, lit for good
+    await Promise.all([tween(big, { x: q.x, y: q.y }, 420, ease.inOut), tween(big.scale, { x: P.w / s.width, y: P.w / s.width }, 420, ease.inOut), tween(cap, { alpha: 0 }, 300), tween(dim, { alpha: 0 }, 420)]);
+    L.destroy({ children: true });
+    P.won = true; P.c.rotation = 0; hiveRing(P.c, 0, 0, 2.2); snd('moment', null);
+    // won for good: the plaque glows (its own picture drawn again, added, breathing)
+    const glow = new PIX.Sprite(P.s.texture); glow.anchor.set(0.5); glow.scale.copyFrom(P.s.scale); glow.blendMode = 'add'; glow.alpha = 0.3; P.c.addChildAt(glow, 1); P.glow = glow;
+    const gt = { a: 0, step(dt) { if (glow.destroyed) { tweens.delete(gt); return; } this.a += dt; glow.alpha = 0.22 + 0.16 * Math.sin(this.a / 380); } }; tweens.add(gt);
+  }
+  // every cell open: the whole hive win doubles
+  async function hiveFull(hv, e, st) {
+    snd('moment', 'big'); snd('play', 'tier_hit_4'); shake(0.8);
+    for (const row of hv.cells) for (const cl of row) { const d = Math.hypot(cl.x, cl.y); wait(d * 0.6).then(() => { hiveRing(hv.fly, cl.x, cl.y, 1.1, 0xfff0a0); if (!api.reduced) { cl.scale.set(1.15); tween(cl.scale, { x: 1, y: 1 }, 320, ease.back); } }); }
+    const cap = spr('cap-fullhive'); cap.x = viewW / 2; cap.y = viewH * 0.32; hudC.addChild(cap); const ck = Math.min(0.75, viewW * 0.8 / cap.texture.width); cap.scale.set(0.05);
+    await tween(cap.scale, { x: ck, y: ck }, 480, ease.back);
+    const two = digits('x2', 'gold', 130); two.x = viewW / 2; two.y = viewH * 0.48; hudC.addChild(two); two.scale.set(0.1); tween(two.scale, { x: 1, y: 1 }, 420, ease.back);
+    await wait(700);
+    const w = hvTo(hv.winC, 0, 0, hudC);
+    await Promise.all([tween(two, { x: w.x, y: w.y, alpha: 0.3 }, 520, ease.in), tween(two.scale, { x: 0.4, y: 0.4 }, 520, ease.in)]);
+    two.destroy({ children: true }); st.pot = e.pot; hv.setWin(st.bank + st.pot, true); snd('play', 'gold_chime');
+    skipCelebration = false;
+    for (let t = 0; t < 1200 && !skipCelebration; t += 50) await wait(50);
+    skipCelebration = false;
+    await tween(cap, { alpha: 0 }, 300); cap.destroy();
+  }
+  // the guard bee: she flies out in front of the next cell and stabs; the beetle is knocked out of the wall
+  async function hiveGuard(hv, e) {
+    const q = hv.pos(e.r, e.c), H2 = hv.ch * 1.5;
+    let g, useV = !!(guardV && guardV.ready('guard-stab'));
+    if (useV) {
+      const G = guardV.G; g = guardV.sp; g.anchor.set((G.box[0] + G.box[2]) / 2 / G.w, (G.box[1] + G.box[3]) / 2 / G.h);
+      const k = H2 / (G.box[3] - G.box[1]); g.scale.set(-k, k); g.alpha = 1; hv.fly.addChild(g); guardV.play('guard-stab', { at: 2.3, rate: 1.5 });
+    } else { g = spr('guard'); const k = H2 / g.texture.height; g.scale.set(-k, k); hv.fly.addChild(g); }
+    g.x = q.x + hv.dx * 2; g.y = q.y - hv.ch * 1.6;
+    snd('play', 'wing_flutter', { pitch: 0.7 });
+    await tween(g, { x: q.x + hv.dx * 0.15, y: q.y - hv.ch * 0.1 }, 300, ease.out);
+    return g;
+  }
+  // one throw: the book's path through the columns, cell by cell
+  async function hiveThrow(hv, t, path, ctx, st) {
+    const bee = path.find(e => e.type === 'bee'), cols = path.filter(e => e.type === 'cell' || e.type === 'pass');
+    const left = -hv.bd.x - 180, startY = hv.pos(t.r, 0).y - hv.ch * 0.5;
+    planeC.x = left; planeC.y = startY; planeC.rotation = 0; planeC.visible = true;
+    const pts = [{ x: left, y: startY }];
+    cols.forEach(e => pts.push(hv.pos(e.r, e.c)));
+    let stopAt = null;
+    if (bee) { const q = hv.pos(bee.r, bee.c); stopAt = { x: q.x - hv.dx * 0.62, y: q.y }; pts.push(stopAt); }
+    else { const l = pts[pts.length - 1]; pts.push({ x: l.x + hv.dx * 1.2, y: l.y - hv.ch * 0.6 }, { x: hv.W - hv.bd.x + 260, y: l.y - hv.ch * 2.2 }); }
+    rig.play('launch', { track: 1 }); rig.play('fly', { loop: true, mix: 0.2 });
+    snd('play', 'release_twang'); snd('play', 'launch_whoosh', { at: 0.05 });
+    const follow = flightDriver(pts, hv.dx / 250, 0.8); tweens.add(follow);
+    const jobs = [];
+    for (let k = 0; k < cols.length; k++) {
+      await follow.reach(k + 1 - 0.3);
+      const e = cols[k], i = path.indexOf(e);
+      if (e.type === 'pass') { hiveRing(hv.fly, pts[k + 1].x, pts[k + 1].y, 0.5, 0xfff4c0); snd('play', 'notch_click', { pitch: 0.8, gain: 0.5 }); continue; }
+      follow.k = 0.35; follow.ease(1, 280);                       // the hit: she bites into the wax and pushes through
+      rig.play('grab', { track: 1 });
+      jobs.push(hiveSmash(hv, e, st));
+      for (let m = i + 1; m < path.length && (path[m].type === 'jackpot' || path[m].type === 'fullhive'); m++) {
+        const x = path[m];
+        follow.ease(0.12, 200);
+        await Promise.all(jobs);
+        if (x.type === 'jackpot') { await hiveJackpot(hv, x); st.pot = x.pot; hv.setWin(st.bank + st.pot, true); showWin(ctx, st.bank + st.pot); }
+        else await hiveFull(hv, x, st);
+        follow.ease(1, 400);
+      }
+      showWin(ctx, st.bank + st.pot);
+    }
+    if (bee) {
+      await follow.reach(cols.length + 1 - 0.9);
+      follow.ease(0.25, 260);
+      const g = await hiveGuard(hv, bee);
+      await follow.reach(cols.length + 1 - 0.05);
+      tweens.delete(follow);
+      await wait(useGuardV() ? 260 : 120);
+      // the stab: a flash, she is thrown back and tumbles down out of the wall
+      snd('play', 'tear_rip'); snd('play', 'spit_pop'); shake(0.6); rig.play('flinch', { track: 1 }); hiveRing(hv.fly, planeC.x + hv.dx * 0.3, planeC.y, 1.2, 0xffffff);
+      if (!(guardV && g === guardV.sp) && !api.reduced) { const x0 = g.x; tween(g, { x: x0 - hv.dx * 0.35 }, 110, ease.out).then(() => tween(g, { x: x0 }, 300, ease.inOut)); }
+      await Promise.all([tween(planeC, { x: planeC.x - hv.dx * 0.8, rotation: -0.9 }, 380, ease.out), tween(planeC, { y: planeC.y - hv.ch * 0.4 }, 380, ease.out)]);
+      await tween(planeC, { y: hv.H - hv.bd.y + 200, rotation: -2.2 }, 620, ease.in);
+      const gy = g.y;
+      await wait(250);
+      await tween(g, { x: g.x + hv.dx * 2.5, y: gy - hv.ch * 2.4, alpha: 0 }, 520, ease.in);
+      if (guardV && g === guardV.sp) guardV.detach(); else g.destroy();
+    } else {
+      await follow.reach(pts.length - 1);
+      tweens.delete(follow);
+    }
+    await Promise.all(jobs);
+    while (st.flying > 0) await wait(50);
+    planeC.visible = false;
+  }
+  const useGuardV = () => !!(guardV && guardV.sp.parent);
+  // the way in: a curtain of honey runs down over the screen, the hive is behind it
+  async function honeyCurtain(on) {
+    const c = new PIX.Container(), t = tex['honey-curtain'];
+    if (!t) { const g = new PIX.Graphics().rect(0, 0, viewW, viewH).fill({ color: 0xf0a020 }); c.addChild(g); c.outY = viewH; hudC.addChild(c); if (on) { c.y = -viewH; await tween(c, { y: 0 }, 420, ease.in); } return c; }
+    // the picture: honey down to about 0.58 of its height, drips below. A second copy, upside down, sits on top of it, so
+    // the sheet of honey is tall enough to cover any screen and its seam does not show.
+    const SOLID = 0.56, k = Math.max(viewW * 1.05 / t.width, viewH / 1.5 / t.height), hk = t.height * k;
+    const a = new PIX.Sprite(t); a.anchor.set(0.5, 0); a.scale.set(k); a.x = viewW / 2;
+    const b = new PIX.Sprite(t); b.anchor.set(0.5, 0); b.scale.set(k, -k); b.x = viewW / 2;      // mirrored: it takes up -hk..0
+    c.addChild(b, a); hudC.addChild(c);
+    const cover = viewH - SOLID * hk + 6;                    // the honey reaches the bottom edge, the drips hang below it
+    c.outY = viewH + hk + 30;                                // where it has run off the screen
+    if (on) { c.y = -hk - 20; snd('play', 'slide_grass', { pitch: 0.6 }); await tween(c, { y: cover }, 620, ease.in); return c; }
+    c.y = cover; return c;
+  }
+  async function hiveIntro(hv, throws, natural) {
+    const cap = spr('cap-honey'), ck = Math.min(0.8, viewW * 0.84 / cap.texture.width); cap.scale.set(0.1); cap.x = viewW / 2; cap.y = viewH * 0.24; hudC.addChild(cap);
+    snd('moment', 'feature'); snd('play', 'night_start', { pitch: 1.2 });
+    const dim = new PIX.Graphics().rect(0, 0, viewW, viewH).fill({ color: 0x1a0c00 }); dim.alpha = 0.55; hudC.addChildAt(dim, hudC.getChildIndex(cap));
+    await tween(cap.scale, { x: ck, y: ck }, 500, ease.back);
+    const lines = [textSprite(natural ? 'The queen leads you into her hive' : 'Smash the honey cells with every throw', 34), textSprite('Pollen  ·  prize signs  ·  royal jelly (+1 throw)', 30),
+      textSprite('Three matching signs win that prize. Open all 30 cells: FULL HIVE x2', 28), textSprite(throws + ' THROWS  ·  PRESS PLAY TO CONTINUE', 24)];
+    lines.forEach((t, k) => { t.x = viewW / 2; t.y = viewH * 0.24 + cap.height / 2 + 40 + k * 48; t.alpha = 0; fitW(t, viewW * 0.92); hudC.addChild(t); tween(t, { alpha: 1 }, 300); });
+    skipCelebration = false;
+    for (let t = 0; t < 3000 && !skipCelebration; t += 50) await wait(50);
+    skipCelebration = false;
+    await Promise.all([tween(cap, { alpha: 0 }, 300), tween(dim, { alpha: 0 }, 300), ...lines.map(t => tween(t, { alpha: 0 }, 300))]);
+    cap.destroy(); dim.destroy(); lines.forEach(t => t.destroy()); snd('moment', null);
+  }
+  async function hiveTotal(ctx, thrown, opened) {
+    const c = new PIX.Container(); hudC.addChild(c);
+    const dim = new PIX.Graphics().rect(0, 0, viewW, viewH).fill({ color: 0x1a0c00 }); dim.alpha = 0; c.addChild(dim); tween(dim, { alpha: 0.65 }, 300);
+    const cap = spr('cap-honey'); cap.scale.set(Math.min(0.6, viewW * 0.7 / cap.texture.width)); cap.x = viewW / 2; cap.y = viewH * 0.2; c.addChild(cap);
+    const t1 = textSprite('TOTAL WIN', 44); t1.x = viewW / 2; t1.y = viewH * 0.36; c.addChild(t1);
+    const xs = ctx.winX / ctx.cost, d = digits(fmt(xs) + 'x', MAT(xs), 120); fitW(d, viewW * 0.7); d.x = viewW / 2; d.y = viewH * 0.5; c.addChild(d);
+    const t2 = textSprite(thrown + (thrown === 1 ? ' THROW' : ' THROWS') + '  ·  ' + opened + ' OF 30 CELLS', 30); t2.x = viewW / 2; t2.y = viewH * 0.62; c.addChild(t2);
+    [cap, t1, d, t2].forEach((o, k) => { const sx = o.scale.x, sy = o.scale.y; o.scale.set(0.05); setTimeout(() => { if (!o.destroyed) tween(o.scale, { x: sx, y: sy }, 420, ease.back); }, k * 120); });
+    snd('play', 'night_start', { pitch: 1.2 });
+    skipCelebration = false;
+    for (let t = 0; t < 2600 && !skipCelebration; t += 50) await wait(50);
+    skipCelebration = false;
+    await tween(c, { alpha: 0 }, 300); c.destroy({ children: true });
+  }
+  // the whole bonus, from its 'hive' event to 'hend'
+  async function hiveRound(evs, ctx, natural) {
+    await lateArt;
+    let j = 0; const head = evs[j++];
+    vidLoadAll(['guard-stab']);
+    const curtain = await honeyCurtain(true);
+    const hv = hiveBuild(); hive = hv;
+    rootC.visible = skyC.visible = false; hud.bubble.visible = hud.num.visible = false; hudTail(1); hudWings(0);
+    { const appEl = document.getElementById('lzApp'); if (appEl) appEl.classList.add('sb-bonus'); }
+    hv.bd.addChild(planeC); planeC.scale.set(hv.cw * 1.05 / 300); planeC.visible = false; planeC.rotation = 0;
+    const st = { bank: head.bank, pot: 0, left: head.throws, flying: 0 };
+    hv.setThrows(st.left); hv.setWin(st.bank);
+    await tween(curtain, { y: curtain.outY ?? viewH }, 820, ease.in); curtain.destroy({ children: true });
+    await hiveIntro(hv, head.throws, natural);
+    let thrown = 0, opened = 0;
+    while (j < evs.length && evs[j].type === 'throw') {
+      const t = evs[j++], path = [];
+      while (j < evs.length && evs[j].type !== 'tend') path.push(evs[j++]);
+      j++;                                                  // 'tend'
+      st.left = t.throws - t.n - 1; hv.setThrows(st.left, true);
+      // a jelly in this throw adds to the throws left when it lands on the counter (hiveSmash), so start from the throw's own count
+      await hiveThrow(hv, t, path, ctx, st);
+      opened += path.filter(e => e.type === 'cell').length; thrown++;
+      await wait(250);
+    }
+    hv.thrown = thrown; hv.opened = opened;
+    showWin(ctx, st.bank + st.pot);
+    return hv;
+  }
+  async function hiveClose(hv) {
+    const curtain = await honeyCurtain(true);
+    tweens.delete(hv.tick);
+    world.addChildAt(planeC, world.getChildIndex(sling.lip)); planeC.scale.set(1); planeC.rotation = 0; planeC.visible = true;
+    planeC.x = sling.rest.x + 20; planeC.y = sling.rest.y - 40; cam = camTarget = 0; camY = camYT = 0;
+    [guardV, queenV, waspV].forEach(V => { if (V) V.detach(); }); itemsC.removeChildren(); fxC.removeChildren().forEach(c => c.destroy());
+    hv.c.destroy({ children: true }); hive = null;
+    rootC.visible = skyC.visible = true; hud.bubble.visible = hud.num.visible = true;
+    { const appEl = document.getElementById('lzApp'); if (appEl) appEl.classList.remove('sb-bonus'); }
+    await tween(curtain, { y: curtain.outY ?? viewH }, 820, ease.in); curtain.destroy({ children: true });
+  }
+  // the queen in a day flight: she takes the beetle's glider by the hand and leads it away (to the hive)
+  async function queenCatch(it, wp) {
+    snd('play', 'gold_chime'); snd('play', 'wing_flutter', { pitch: 1.2 }); shake(0.45); rig.play('grab', { track: 1 });
+    burst('fx-spark', wp.x, wp.y - 20, 0.9); ring(wp.x, wp.y, 1.2);
+    const q = scr(wp.x, wp.y), hi = textSprite('THE QUEEN!', 54); hi.x = q.x; hi.y = Math.max(200, q.y - 160); hudC.addChild(hi); hi.scale.set(0.3);
+    tween(hi.scale, { x: 1, y: 1 }, 300, ease.back); tween(hi, { y: hi.y - 70 }, 1300, ease.out); wait(1000).then(() => tween(hi, { alpha: 0 }, 300)).then(() => hi.destroy());
+    const s = it && it.list[0];
+    if (s && !s.destroyed) {                               // she flies just ahead of the glider, leading it
+      s.by = undefined;
+      const lead = { step() { if (s.destroyed) { tweens.delete(lead); return; } s.x = lerp(s.x, planeC.x + 150, 0.08); s.y = lerp(s.y, planeC.y - 90, 0.08); } };
+      tweens.add(lead); s.lead = lead;
+    }
+  }
+
   function replayCard() {
     const box = api.$('lzReplay'); if (!box) return;
     const draw = () => {
@@ -1460,44 +2362,75 @@
   /* ---------- rules (social wording only, numbers from math/game.mjs) ---------- */
   const RULES = `
 <h3>How to play</h3>
-<p>Pull the beetle back on the slingshot and let go. The band has three notches, and the notch you let go from picks how the flight is played: <b>HOP</b>, <b>GLIDE</b> or <b>FULL SEND</b>. All three are played for 1× the play amount. The angle of the pull changes only how the flight looks, never the result. You can also press PLAY: the beetle pulls back to the notch that is selected.</p>
+<p>Pull the beetle back on the slingshot and let go. Two things are picked by the pull, and together they pick one of 15 ways to fly. All 15 are played for 1× the play amount.</p>
+<p><b>How far you pull</b> (three notches): <b>HOP</b>, <b>GLIDE</b> or <b>FULL SEND</b>. <b>The angle</b> picks a lane of sky: <b>FLOWERS</b> (the flattest pull), <b>LOW</b>, <b>MIDDLE</b>, <b>HIGH</b> or <b>CLOUDS</b> (the steepest). The lane is shown while you pull, and on the five steps under the notches, where it can also be tapped. You can also press PLAY: the beetle pulls back to the notch and the lane that are selected.</p>
+<p>The lanes are not a skill. Every lane returns the same 96.30% over time; they only change what the sky holds. Low lanes hold more small things, more wasps and rain, and in FULL SEND a little more of the frog. High lanes hold fewer small things but more golden seeds, fireflies, pollen rings and sparrows. The result of a play is decided when it starts.</p>
 <h3>In the air</h3>
-<p>The flight passes a number of stretches of meadow. On each stretch the glider meets at most one thing:</p>
+<p>The flight passes a number of stretches of meadow. On each stretch the glider meets at most one thing. <b>Everything she collects, and every pollen ring she flies through, carries her one stretch further</b> (up to 14 stretches in HOP, 22 in GLIDE and 30 in FULL SEND).</p>
 <table>
-<tr><td>Pollen arc</td><td>3 to 7 pollen balls, each worth 0.05× the play amount</td></tr>
-<tr><td>Dew drop</td><td>0.25×</td></tr>
-<tr><td>Dandelion seed</td><td>0.5×</td></tr>
-<tr><td>Golden seed</td><td>5×</td></tr>
-<tr><td>Firefly</td><td>Clings to the tail and doubles everything collected after it (×2, ×4, ×8 …)</td></tr>
-<tr><td>Golden wing</td><td>Collect 3 in one flight to start NIGHT FLIGHT at once</td></tr>
-<tr><td>Sparrows</td><td>GLIDE and FULL SEND only: half of the collected total falls off, the flight goes on</td></tr>
-<tr><td>Frog</td><td>FULL SEND only: the frog catches the glider and the flight ends with no win</td></tr>
+<tr><td><img src="${ART['pollen']}" alt="">Pollen arc</td><td>3 to 7 pollen balls, each worth 0.02× the play amount</td></tr>
+<tr><td><img src="${ART['dew']}" alt="">Dew drop</td><td>0.10×</td></tr>
+<tr><td><img src="${ART['seed']}" alt="">Dandelion seed</td><td>0.25×</td></tr>
+<tr><td><img src="${ART['seed-gold']}" alt="">Golden seed</td><td>5×</td></tr>
+<tr><td><img src="${ART['ring-2']}" alt="">Pollen ring</td><td>Multiplies everything collected so far in the flight: ×2, ×3 or ×5</td></tr>
+<tr><td><img src="${ART['firefly']}" alt="">Firefly</td><td>Clings to the tail and doubles everything collected after it (×2, ×4, ×8 …)</td></tr>
+<tr><td><img src="${ART['wing']}" alt="">Golden wing</td><td>Collect 3 in one flight to start NIGHT FLIGHT at once</td></tr>
+<tr><td><img src="${ART['queen']}" alt="">Queen bee</td><td>Very rare. She leads the glider into her hive: HONEY HEIST starts at once, and the total collected so far is kept</td></tr>
+<tr><td><img src="${ART['wasp']}" alt="">Wasp</td><td>Snatches a third of the collected total (rounded down to 0.01×); the flight goes on</td></tr>
+<tr><td><img src="${ART['dew']}" alt="">Raindrop</td><td>Washes off the last thing collected (its whole value); the flight goes on</td></tr>
+<tr><td><img src="${ART['sparrow-2']}" alt="">Sparrows</td><td>GLIDE and FULL SEND only: half of the collected total falls off, the flight goes on</td></tr>
+<tr><td><img src="${ART['frog-new']}" alt="">Frog</td><td>FULL SEND only: the frog catches the glider and the flight ends with no win</td></tr>
 </table>
-<p>When the stretches run out the glider lands and slides; it may crack 0 to 2 acorns, each worth 0.1×. Every value is multiplied by the fireflies on the tail. The total is then won.</p>
+<p>When the stretches run out the glider lands and slides; it may crack 0 to 2 acorns, each worth 0.05×. Every value is multiplied by the fireflies on the tail. The total is then won.</p>
 <h3>NIGHT FLIGHT</h3>
-<p>One long flight at night. The strong night band throws the beetle up to the stars, and she glides down in <b>3 dives</b>. At the bottom of each dive a spider-silk strand bounces her back up for the next one.</p>
-<p>Every dive falls through three floors of sky, and everything collected is worth its floor:</p>
+<p>One long flight at night, in <b>3 gusts</b>. The strong night band throws the beetle up to the stars, and the night wind carries her up and down between three floors of sky. When a gust runs out, the next one lifts her one floor higher than where she is, and she flies on.</p>
+<p>Everything collected is worth the floor it is collected on:</p>
 <table>
 <tr><td>STARS</td><td>×3</td></tr>
 <tr><td>CLOUDS</td><td>×2</td></tr>
 <tr><td>MEADOW</td><td>×1</td></tr>
 </table>
-<p>Every bounce is stronger than the one before: the first dive spends 2 stretches among the stars, the second 4, the third 6, and so on (2 more each dive). Then 3 stretches in the clouds, and the rest in the meadow.</p>
-<p>At night every value is 2 times the day value, before the floor. Fireflies stay on the tail from dive to dive. The total of each dive is kept when she bounces. The frog can only reach the meadow floor; it takes only that dive's total, and the flight goes on. A golden wing at night adds one more dive (at most 8). There are no acorns at night.</p>
+<p>On every stretch the wind may take her one floor up or one floor down, or keep her where she is. Every gust pulls up a little harder than the one before.</p>
+<p>The night values, before the floor:</p>
+<table>
+<tr><td><img src="${ART['pollen']}" alt="">Pollen arc</td><td>3 to 7 pollen balls, each worth 0.1×</td></tr>
+<tr><td><img src="${ART['dew']}" alt="">Dew drop</td><td>0.5×</td></tr>
+<tr><td><img src="${ART['seed']}" alt="">Dandelion seed</td><td>1×</td></tr>
+<tr><td><img src="${ART['seed-gold']}" alt="">Golden seed</td><td>10×</td></tr>
+</table>
+<p>Fireflies stay on the tail from gust to gust. The total of each gust is kept when the gust ends. The frog can only reach the meadow floor; it snatches only that gust's total, and the flight goes on. A golden wing at night adds one more gust (at most 8). There are no acorns at night.</p>
 <p>NIGHT FLIGHT can also be started instantly for 80× the play amount, and SUPER NIGHT for 320×: the same, starting with two fireflies on the tail (×4).</p>
+<h3>HONEY HEIST</h3>
+<p>The beetle is thrown into a wall of honeycomb: 5 rows of 6 sealed cells. The bonus starts with <b>4 throws</b>. Every throw crosses the wall from left to right, one cell in each column, moving at most one row up or down from column to column, and smashes every sealed cell it passes. Cells that are already open are passed through.</p>
+<p>A smashed cell holds one of three things:</p>
+<table>
+<tr><td>Pollen</td><td>1×, 2×, 3×, 5×, 10×, 25× or 50× the play amount</td></tr>
+<tr><td>Prize sign</td><td>MINI, MINOR, MAJOR or GRAND. Three matching signs win that prize, once each</td></tr>
+<tr><td>Royal jelly</td><td>One more throw (at most 8 throws)</td></tr>
+</table>
+<table>
+<tr><td>MINI</td><td>10×</td></tr>
+<tr><td>MINOR</td><td>50×</td></tr>
+<tr><td>MAJOR</td><td>500×</td></tr>
+<tr><td>GRAND</td><td>5,000×</td></tr>
+</table>
+<p>A guard bee may fly out before a column and stop the throw; the cells left on its way stay sealed. When all 30 cells are open (FULL HIVE), the whole hive win, pollen and prizes, is doubled and the bonus ends. When the throws run out, everything on the board and every prize won is added up and won.</p>
+<p>HONEY HEIST can be started instantly for 100× the play amount, or reached in a day flight by catching the queen bee.</p>
 <h3>Highest win</h3>
-<p>HOP 500×, GLIDE 2,500×, FULL SEND, NIGHT FLIGHT and SUPER NIGHT 10,000× the play amount. A round stops as soon as it reaches its highest win.</p>`;
+<p>HOP 500×, GLIDE 2,500×, FULL SEND, NIGHT FLIGHT, SUPER NIGHT and HONEY HEIST 10,000× the play amount, in every lane. A round stops as soon as it reaches its highest win.</p>`;
 
   LZ.boot({
     id: 'sling-plane', title: 'Slingbug', tagline: 'Pull back. Let go. Glide.',
     rtp: '96.30', layout: 'bar', shell: 2, celebrate: false,
     logo: `<img src="${ART.logo}" alt="Slingbug" style="height:100%;max-height:100%;width:auto;display:block">`,
     modes: [
-      { name: 'hop', label: 'HOP', cost: 1, maxWin: 500, note: 'Short and safe: it always lands' },
-      { name: 'glide', label: 'GLIDE', cost: 1, maxWin: 2500, note: 'Longer, with sparrows' },
-      { name: 'fullsend', label: 'FULL SEND', cost: 1, maxWin: 10000, note: 'Longest, with sparrows and the frog' },
-      { name: 'night', kind: 'feature', label: 'NIGHT FLIGHT', cost: 80, maxWin: 10000, blurb: 'Thrown to the stars by the night band: 3 dives, and higher is worth more (×3, ×2, ×1).', confirmTitle: 'Start NIGHT FLIGHT?', confirmLabel: 'Start' },
+      // v4: 15 day modes, the pull (HOP, GLIDE, FULL SEND) times the lane the angle picks. The middle lanes first: their
+      // three tags are the ones on the board, the other twelve buttons stay hidden (bar.css) and are picked by the pull
+      ...[2, 0, 1, 3, 4].flatMap(a => MODES.map((p, n) => ({ name: modeFor(n, a), label: ['HOP', 'GLIDE', 'FULL SEND'][n] + (a === 2 ? '' : ' · ' + LANES[a]), cost: 1,
+        maxWin: [500, 2500, 10000][n], note: ['Short and safe: it always lands', 'Longer, with sparrows', 'Longest, with sparrows and the frog'][n] + (a === 2 ? '' : ', ' + (a < 2 ? 'low over the flowers' : 'high in the clouds')) }))),
+      { name: 'night', kind: 'feature', label: 'NIGHT FLIGHT', cost: 80, maxWin: 10000, blurb: 'Thrown to the stars by the night band: one long flight in 3 gusts, and higher is worth more (×3, ×2, ×1).', confirmTitle: 'Start NIGHT FLIGHT?', confirmLabel: 'Start' },
       { name: 'supernight', kind: 'feature', label: 'SUPER NIGHT', cost: 320, maxWin: 10000, blurb: 'NIGHT FLIGHT starting with two fireflies on the tail (×4).', confirmTitle: 'Start SUPER NIGHT?', confirmLabel: 'Start' },
+      { name: 'honey', kind: 'feature', label: 'HONEY HEIST', cost: 100, maxWin: 10000, blurb: 'Thrown into the hive: 4 throws smash the honey cells. Three matching signs win a prize, up to GRAND ×5,000.', confirmTitle: 'Start HONEY HEIST?', confirmLabel: 'Start' },
     ],
     modeGroupLabel: 'Pull', featureName: 'NIGHT FLIGHT', statLabel: 'Night flights',
     playLabel: 'LAUNCH', busyLabel: 'FLYING',
@@ -1509,19 +2442,27 @@
       stage.appendChild(app.canvas);
       app.canvas.style.touchAction = 'none';
       await Promise.all(Object.entries(ART).map(async ([k, src]) => { const img = new Image(); img.src = src; await img.decode(); tex[k] = PIX.Texture.from(img); }));
+      // v6: the sheets of the small animations (front/sprites.js) and their clock
+      let sheetTex = [];
+      if (window.SBAnim) { anim = window.SBAnim(PIX); try { sheetTex = await anim.load(); } catch (e) { /* the game runs without them */ } }
       build(); layout();
       // upload every picture to the graphics card now, while the intro is up: the first draw of a texture used to stall
       // the pull and the release for 100-600 ms (Lidor: "it stutters when you pull the bug back")
-      { const warm = new PIX.Container(); for (const t of Object.values(tex)) { const w = new PIX.Sprite(t); w.scale.set(0.02); warm.addChild(w); }
+      { const warm = new PIX.Container(); for (const t of [...Object.values(tex), ...sheetTex]) { const w = new PIX.Sprite(t); w.scale.set(0.02); warm.addChild(w); }
         warm.alpha = 0.001; app.stage.addChild(warm); app.render(); app.stage.removeChild(warm); warm.destroy({ children: true }); }
       // pictures for bar.css (the art lives in assets.js as data URIs)
       const css = { spin: 'ui-spin', leaf: 'ui-leaf-1', panel: 'ui-panel', plus: 'ui-plus', minus: 'ui-minus', bar: 'ui-bar', wing: 'wing',
         'tag-hop': 'tag-hop', 'tag-glide': 'tag-glide', 'tag-fullsend': 'tag-fullsend', sky: 'sky-day', mid: 'mid', 'sling-back': 'sling-back',
-        'sling-front': 'sling-front', band: 'band', 'pilot-pull': 'pilot-pull', firefly: 'firefly' };
+        'sling-front': 'sling-front', band: 'band', 'pilot-pull': 'pilot-pull', firefly: 'firefly', queen: 'queen', honey: 'ui-honey', cell: 'cell',
+        // v6: the painted bet bar (bar.css): the twig frame and leaf of the plates, the leaf buttons with their golden signs
+        frame: 'ui6-frame', leaftex: 'ui6-leaf', pollen: 'pollen', 'ico-menu': 'ico-menu', 'ico-turbo': 'ico-turbo', 'ico-auto': 'ico-auto', 'ico-up': 'ico-up', 'ico-down': 'ico-down',
+        'ico-close': 'ico-close', 'ico-info': 'ico-info', 'ico-sound': 'ico-sound', 'ico-mute': 'ico-mute', 'ico-stop': 'ico-stop', clover: 'pl-clover-2' };
+      if (document.fonts && document.fonts.load) document.fonts.load('32px "Lilita One"').catch(() => {});   // the captions drawn on canvas use it
       for (const [k, v] of Object.entries(css)) document.documentElement.style.setProperty('--sb-' + k, 'url("' + ART[v] + '")');
       app.renderer.on('resize', layout);
       // the board can change size without the window resizing (the shell's layout settles after mount): follow the element
       if ('ResizeObserver' in window) new ResizeObserver(() => { app.resize(); layout(); frame({ deltaMS: 0 }); app.render(); }).observe(stage);
+      lateArt = loadLate();
       buildIntro();
       { const st = document.querySelector('.lz-studio'); if (st) st.innerHTML = '<b>THEIA</b> STUDIO'; }   // the studio mark under the intro
       document.body.classList.add('sb-ready');
@@ -1529,22 +2470,63 @@
       // the pulls and the night features sit on the board (bar.css); the shell's handlers stay on the moved elements
       const over = document.createElement('div'); over.className = 'sb-over'; stage.appendChild(over);
       for (const id of ['lzModes', 'lzFeats']) { const el = api.$(id); if (el) over.appendChild(el); }
+      { const col = document.createElement('div'); col.className = 'sb-right'; over.appendChild(col); const fe = api.$('lzFeats'); if (fe) col.appendChild(fe); meterBuild(col);
+        // small screens: one BONUS plate opens the three features over the board (bar.css); a tap outside them closes it
+        if (fe) {
+          const tg = document.createElement('button'); tg.type = 'button'; tg.className = 'sb-feat-toggle'; tg.setAttribute('aria-label', 'Show the features');
+          tg.innerHTML = '<span>BONUS</span>'; col.insertBefore(tg, col.firstChild);
+          tg.addEventListener('click', () => { col.classList.toggle('open'); snd('play', 'wing_flutter', { pitch: 1.2, gain: 0.5 }); });
+          fe.addEventListener('click', e => { if (col.classList.contains('open')) { if (e.target === fe) e.stopPropagation(); setTimeout(() => col.classList.remove('open'), 0); } });
+          document.addEventListener('keydown', e => { if (e.key === 'Escape') col.classList.remove('open'); });
+        } }
       app.ticker.add(frame);
       bindPull();
       // standard 1.5 (Lidor 28.11): no hurry during a flight; the play button only skips a celebration
       // standard 1.5 (5.8, 8.1): the only speed is TURBO. The play button and the space bar skip a celebration, nothing else
-      document.addEventListener('pointerdown', e => { if (busyRound && e.target && e.target.closest && e.target.closest('#lzAction')) skipCelebration = true; }, true);
+      document.addEventListener('pointerdown', e => { if (busyRound && e.target && e.target.closest && e.target.closest('#lzAction, .lzb-spin')) skipCelebration = true; }, true);
       document.addEventListener('keydown', e => { if (busyRound && e.code === 'Space') skipCelebration = true; });
       setTags(mode);
       document.addEventListener('visibilitychange', () => { if (document.hidden) app.ticker.stop(); else app.ticker.start(); });
     },
     async play(events, ctx) { return playRound(events, ctx); },
-    reset() { busyRound = false; pulling = null; armed = null; setNight(false); clearRound(); },
+    reset() { busyRound = false; pulling = null; autoPull = 0; armed = null; setNight(false); clearRound(); },
     async idle() { await new Promise(r => setTimeout(r, 300)); if (busyRound || pulling) return; homeToSling(); },
-    onMode(name) { if (MODES.includes(name)) { mode = name; if (tags.length) setTags(name); } },
+    onMode(name) {
+      if (pullIx(name) < 0) return;
+      // a tap on the HOP / GLIDE / FULL SEND tags keeps the lane she is in
+      if (!settingMode && !/\d$/.test(name) && lane !== 2 && !busyRound) { setMode(modeFor(pullIx(name), lane)); return; }
+      mode = name; lane = laneOf(name); if (tags.length) setTags(name);
+    },
     onStart() { snd('start'); },
     onSound(on) { if (on) snd('start'); },
     onFast(on) { fast = on; rig && (rig.timeScale = on ? 1.6 : 1); },
   });
+  // the studio's shared bet bar (LZ.Bar, Lidor 2026-12-04: "the whole bet row to the universal BAR"): only the accent is ours, amber
+  if (window.LZ && LZ.Bar) LZ.Bar.attachShell({ accent: '#ffc451', oneRow: 640, onLayout: () => { if (rootC && tex['sky-day']) layout(); } });
+  // v6.1: on an upright phone the menu and the balance share the plate's left half and the amount and the win its right
+  // half (bar.css). A very long sum (seven figures at the highest amount, on a narrow phone) steps the three numbers down
+  // together until nothing touches, and they go back up when there is room again.
+  (function fitBarNumbers() {
+    let root = null, queued = false;
+    const fit = () => {
+      queued = false; if (!root || !root.isConnected) return;
+      const pick = s => root.querySelector(s), nums = ['.lzb-bal .lzb-num', '.lzb-amt .lzb-num', '.lzb-win .lzb-num'].map(pick).filter(Boolean);
+      nums.forEach(n => { n.style.fontSize = ''; });
+      if (root.dataset.size !== 'port' || nums.length < 3) return;
+      const amt = pick('.lzb-amt-row'), win = nums[2], bal = nums[0], menu = pick('.lzb-menu-b'), R = e => e.getBoundingClientRect();
+      const clash = () => R(amt).right + 4 > R(win).left || (menu && R(menu).right + 2 > R(bal).left) || R(win).right > root.clientWidth;
+      let px = parseFloat(getComputedStyle(win).fontSize);
+      for (let i = 0; i < 10 && clash(); i++) { px -= 0.5; nums.forEach(n => { n.style.fontSize = px + 'px'; }); }
+    };
+    const ask = () => { if (!queued) { queued = true; requestAnimationFrame(fit); } };
+    const find = () => {
+      root = document.querySelector('.lzb'); if (!root) { setTimeout(find, 300); return; }
+      new MutationObserver(ask).observe(root, { subtree: true, childList: true, characterData: true });
+      new MutationObserver(ask).observe(root, { attributes: true, attributeFilter: ['data-size'] });
+      if ('ResizeObserver' in window) new ResizeObserver(ask).observe(root);
+      ask();
+    };
+    find();
+  })();
 
 })();

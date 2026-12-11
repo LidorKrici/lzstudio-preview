@@ -81,13 +81,15 @@
     const app = document.querySelector('.lz-app');
     els.bg = api.h('div', { class: 'hx-bg', 'aria-hidden': 'true' });
     els.bgL = BG.map(() => { const i = new Image(); i.alt = ''; i.draggable = false; els.bg.append(i); return i; });
+    els.bgL[1].addEventListener('load', () => { if (root) groundBg(); });
     if (app) { app.prepend(els.bg); app.classList.add('hx-layered'); }
   }
   function bgPick(tall) {
     const set = tall ? 't' : 'w';
     if (set === bgSet || !els.bgL) return;
-    bgSet = set; els.bgL.forEach((im, i) => { im.src = 'assets/bg-' + set + (i + 1) + '.' + BG[i].ext; });
+    bgSet = set; els.bg.dataset.set = set; els.bgL.forEach((im, i) => { im.src = 'assets/bg-' + set + (i + 1) + '.' + BG[i].ext; });
     if (els.ground) els.ground.src = 'assets/bg-' + set + '4.webp';
+    if (els.floor) els.floor.src = 'assets/floor-' + set + '.webp';
   }
   function moveBg(t) {
     if (!els.bgL) return;
@@ -102,6 +104,7 @@
     root.innerHTML = `
       ${img('logo', 'hx-logo')}
       <div class="hx-amb" id="hxAmb" aria-hidden="true"></div>
+      <img class="hx-floor" alt="" draggable="false">
       <div class="hx-hero" id="hxHero"><img class="hx-face" src="${IMG('hero-miser3d')}" alt=""><img class="hx-face" alt="" style="opacity:0"><canvas class="hx-face hx-live" hidden></canvas></div>
       <div class="hx-total dg" id="hxValue" role="status" aria-live="off"></div>
       <div class="hx-snow" id="hxHud">${img('snow-off')}${img('snow-off')}${img('snow-off')}${img('snow-off')}${img('snow-off')}</div>
@@ -112,7 +115,7 @@
       <div class="hx-fx" id="hxFx" aria-hidden="true"></div>`;
     stage.append(root);
     for (const id of ['Amb', 'Hero', 'Value', 'Hud', 'Rule', 'Book', 'Board', 'Card', 'Win', 'WinT', 'WinX', 'Fx']) els[id[0].toLowerCase() + id.slice(1)] = root.querySelector('#hx' + id);
-    leds = [...els.hud.children]; els.faces = [...els.hero.querySelectorAll('img.hx-face')]; els.trunk = root.querySelector('.hx-trunk'); els.ground = root.querySelector('.hx-ground');
+    leds = [...els.hud.children]; els.faces = [...els.hero.querySelectorAll('img.hx-face')]; els.trunk = root.querySelector('.hx-trunk'); els.ground = root.querySelector('.hx-ground'); els.floor = root.querySelector('.hx-floor');
     for (let c = 0; c < CELLS; c++) {
       const cell = api.h('div', { class: 'hx-cell', style: `--i:${(c % COLS) + Math.floor(c / COLS)}` });
       const sym = REEL.slice(c % REEL.length).concat(REEL.slice(0, c % REEL.length));
@@ -223,6 +226,56 @@
     set('--cw', cw.toFixed(1) + 'px'); set('--ch', ch.toFixed(1) + 'px'); set('--d', D + 'px');
     const vr = els.value.style; els.value._bw = parseFloat(vr.width) || 0; els.value._bh = parseFloat(vr.height) || 0; fitTotal();
     set('--u', (Math.min(W, H * 1.4) / 100).toFixed(2) + 'px');
+    placeFloor(); groundBg();
+  }
+  // The painted snow floor (Lidor, 2026-12-09: "we have no real floor, only the snow of the background"): a layer in front
+  // of the trunk's foot and behind the miser, spanning the window and reaching under the bar. Its snow line (FLOOR.pts, 33
+  // points across the width, shares of the picture's height, from tools/cut-floor.mjs) is followed under each thing: it runs
+  // just under the board (never over a hollow), so the trunk's roots sink into the snow, and the miser comes down until his
+  // feet are a little in front of the line under him (never under the bar), so he stands in the snow, not on its back edge.
+  const FLOOR = {"w":{"ratio":0.2321,"pts":[0.228,0.191,0.184,0.199,0.199,0.165,0.196,0.232,0.253,0.236,0.197,0.188,0.173,0.112,0.091,0.054,0.053,0.056,0.112,0.151,0.178,0.223,0.24,0.247,0.232,0.231,0.189,0.178,0.154,0.175,0.184,0.154,0.181]},"t":{"ratio":0.6013,"pts":[0.213,0.183,0.188,0.204,0.185,0.17,0.163,0.172,0.166,0.143,0.13,0.125,0.109,0.094,0.077,0.066,0.06,0.062,0.072,0.084,0.101,0.125,0.147,0.161,0.178,0.198,0.198,0.183,0.174,0.176,0.189,0.19,0.199]}};
+  let floorY = Infinity;
+  function placeFloor() {
+    const f = els.floor; floorY = Infinity; if (!f || !bgSet) return;
+    const F = FLOOR[bgSet], P = F.pts, n = P.length - 1, rr = root.getBoundingClientRect(), H = innerHeight, W = innerWidth;
+    const lzb = document.querySelector('.lzb'), lt = lzb ? lzb.getBoundingClientRect().top : H, br = els.board.getBoundingClientRect();
+    let fw = W, fh = W * F.ratio, left = 0, top = 0;
+    const at = x => { const u = clamp((x - left) / fw, 0, 1) * n, i = Math.min(n - 1, Math.floor(u)); return P[i] + (P[i + 1] - P[i]) * (u - i); };
+    const high = (x0, x1) => { let m = 1; for (let k = 0; k <= 16; k++) m = Math.min(m, at(x0 + (x1 - x0) * k / 16)); return m; };
+    for (let pass = 0; pass < 3; pass++) {                  // the line just under the board; the picture grows until it reaches the bottom
+      top = br.bottom + 2 - high(br.left, br.right) * fh;
+      if (top + fh >= H) break;
+      fh = (H - top) * 1.02; fw = fh / F.ratio; left = (W - fw) / 2;
+    }
+    place(f, left - rr.left, top - rr.top, fw, fh);
+    const hr = els.hero.getBoundingClientRect();
+    if (hr.width > 0) {
+      // the picture sits at the bottom of the element (contain); his feet stand at 93% of its height (the rest is room for his shadow)
+      const VA = window.HD_VID ? HD_VID.w / HD_VID.h : 1, ph = Math.min(hr.height, hr.width / VA), pw = ph * VA;
+      const mx = hr.left + hr.width / 2, line = top + high(mx - pw * 0.3, mx + pw * 0.3) * fh;
+      const feet = hr.bottom - ph * 0.07, dy = Math.max(0, Math.min(line + H * 0.035 - feet, lt + H * 0.015 - feet));
+      if (dy > 0) els.hero.style.top = (parseFloat(els.hero.style.top) + dy).toFixed(0) + 'px';
+    }
+    floorY = top + high(br.left, br.right) * fh;
+  }
+  // The near snow of the hills layer comes up to the foot of the trunk and under the miser's feet, on every screen: in a short
+  // or a tall window the far valley showed there, and the trunk and the miser stood in the air (Lidor, 2026-12-09). The layer
+  // grows from the bottom of the window by as much as it takes (never shrinks), so the snow line meets the lowest of the two.
+  const SNOW_LINE = { w: 0.74, t: 0.8 };                  // where the near snow starts in bg-w2 / bg-t2 (a share of the height)
+  function groundBg() {
+    const im = els.bgL && els.bgL[1]; if (!im || !im.naturalWidth || !bgSet) return;
+    const r = els.bg.getBoundingClientRect(), ew = r.width * 1.06, eh = r.height * 1.06, et = r.top - r.height * 0.03;
+    const c = Math.max(ew / im.naturalWidth, eh / im.naturalHeight), ih = im.naturalHeight * c;
+    const yF = et + (eh - ih) / 2 + SNOW_LINE[bgSet] * ih, yb = et + eh;
+    let G = Infinity;
+    const lzb = document.querySelector('.lzb'), lt = lzb ? lzb.getBoundingClientRect().top : innerHeight;
+    if (els.trunk) G = Math.min(G, els.trunk.getBoundingClientRect().bottom, lt - 14);
+    const hr = els.hero && els.hero.getBoundingClientRect(); if (hr && hr.width > 0) G = Math.min(G, hr.bottom);
+    G = Math.min(G, floorY);
+    if (!isFinite(G)) return;
+    G -= innerHeight * 0.03;                                // the snow line a little above the feet: they stand on the snow, not on its edge
+    const k = clamp((yb - G) / Math.max(1, yb - yF), 1, 2.8);
+    im.style.transformOrigin = '50% 100%'; im.style.scale = k.toFixed(3);
   }
   // the rule reminder sits just right of the snowflakes, the same height
   function hudRule(s) { const r = els.hud.style; place(els.rule, parseFloat(r.left) + parseFloat(r.width) + s * 0.25, parseFloat(r.top) - s * 0.05, s * 1.1, s * 1.1); }
@@ -305,7 +358,7 @@
     if (b.src.endsWith(want) && b.complete && b.naturalWidth) go(); else { b.onload = () => { b.onload = null; go(); }; b.src = want; }
   }
   function act(kind, rate) {
-    if (live.on) { if (kind === 'hop' || kind === 'cheer' || kind === 'hug') liveGo('joy'); else if (kind === 'flinch') liveGo('panic'); }
+    if (live.on) { if (kind === 'hop' || kind === 'cheer' || kind === 'hug') liveReact('joy'); else if (kind === 'flinch') liveReact('panic'); }
     if (api.reduced || QUICK) { if (faceWant !== faceNow) swapFace(faceWant); return; }
     if (move && !move.swapped && faceWant !== faceNow) swapFace(faceWant);
     move = { kind, t0: now(), dur: MOVE[kind] * (rate || 1) * Math.max(0.55, SPD), swapped: false };
@@ -341,11 +394,13 @@
   /* ---------- The 3D miser (Lidor, 2026-12-05: "put it in"): real motion rendered in Blender (tools/blender/miser_rig.py),
    * played from alpha-packed video (tools/build-miser-video.mjs: colour on top, alpha below) on one WebGL canvas, like the
    * smith of Anvil Heart. The rest loop runs all the time; joy (a good nut, HODL, a win) and panic (the last respin, repeated
-   * while it lasts) leave the first pose of the rest loop and end on it, so going back is seamless; going in is a 160 ms
-   * cross-dissolve. Desktop only, like the drawing it replaces. Without WebGL or video (or on a file:// page, where the browser
+   * while it lasts) leave the first pose of the rest loop and end on it, so the bridges (bin, bout) take
+   * him there and back from wherever he is (liveReact). Desktop only, like the drawing it replaces. Without WebGL or video (or on a file:// page, where the browser
    * will not hand the frame over) the still first frame stays, with the old gentle sway. */
   const MV = window.HD_VID, LIVE_FADE = 160;
-  const live = { tried: false, on: false, gl: null, cur: '', a: 0, fadeAt: 0, oldOK: false, newOK: false, upT: -1, vids: {} };
+  const live = { tried: false, on: false, gl: null, cur: '', a: 0, fadeAt: 0, fadeMs: LIVE_FADE, oldOK: false, newOK: false, upT: -1, vids: {},
+    want: null, k: 0, seg: -1, prevF: -1 };
+  const BRG = MV && MV.bridge && MV.clips.bin && MV.clips.bout ? MV.bridge : null;
   function liveInit() {
     live.tried = true;
     if (!MV || api.reduced) return;
@@ -378,14 +433,41 @@
   // The rest loop walks: he side-steps a little right and left (Lidor, 2026-12-06). Its video stays in place and HD_VID gives,
   // per frame, how far he has walked (dx, a share of the video's width): the canvas moves by as much. An action plays where he
   // stands, and the rest loop then goes on from where it left off, so he never jumps back to the middle.
-  function liveGo(n, cut) {
+  function liveGo(n, cut, at) {
     const v = live.vids[n]; if (!live.gl || !v || live.cur === n) return;
     const old = live.vids[live.cur]; if (old) old.pause();
     if (live.cur === 'idle' && old) live.idleT = old.currentTime;
-    live.oldOK = !cut && live.newOK; live.a ^= 1; live.newOK = false; live.fadeAt = 0; live.cur = n; live.upT = -1;
-    const at = n === 'idle' && MV.clips.idle.dx ? (live.idleT || 0) : 0;
+    live.oldOK = live.newOK; live.fadeMs = cut ? 0 : LIVE_FADE; live.a ^= 1; live.newOK = false; live.fadeAt = 0; live.cur = n; live.upT = -1;
+    if (at == null) at = n === 'idle' && MV.clips.idle.dx ? (live.idleT || 0) : 0;
     try { if (Math.abs(v.currentTime - at) > 0.01) v.currentTime = at; } catch (e) { /* not seekable yet */ }
     v.play().catch(() => {});
+  }
+  /* The bridges (Lidor, 2026-12-09: "when he starts a move he does not end in the same place, and there is a jump or a smear").
+   * Joy and panic start and end standing in the middle, facing us (the rest loop's first frame), but a win comes when he is
+   * anywhere in the loop: mid-walk, turned, at the hug. Every MV.bridge.every frames of the loop is an entry, k: bin takes him
+   * from the loop's frame k to that first pose, bout takes him back to frame k (tools/blender/miser_rig.py). A reaction waits
+   * for the next entry (half a second on average), then bin, the reaction, bout, and the loop goes on from k+1, where it
+   * stopped. Every change is a cut between equal poses: no dissolve, no second miser. Both bridge videos are seeked ahead of
+   * time (bin to the next entry while the loop plays, bout to k while he reacts), so nothing waits for a seek. */
+  const FT = f => (f + 0.3) / MV.fps;                  // a time inside frame f
+  if (/\.test$/.test(location.hostname)) window.__hdLive = { react: n => liveReact(n), live };   // tools/miser-bridge-check.mjs only (its host is game.test)
+  function liveReact(n) {
+    if (!BRG) { liveGo(n); return; }                   // older videos: the dissolve as before
+    live.want = n;
+  }
+  function liveSeek(n, f) { const v = live.vids[n]; if (!v || !v.paused) return; try { if (Math.abs(v.currentTime - FT(f)) > 0.5 / MV.fps) v.currentTime = FT(f); } catch (e) { /* not yet */ } }
+  function liveNextEntry(f) { return BRG.entries.find(k => k > f) ?? MV.clips.idle.frames; }   // the frames count = the seam: frame 0, the first pose itself
+  function liveBridge(v, f) {
+    // the rest loop: when an entry comes with a reaction waiting, leave there
+    const N = MV.clips.idle.frames, wrap = live.prevF >= 0 && f < live.prevF - N / 2, e = liveNextEntry(live.prevF < 0 ? f : live.prevF);
+    live.prevF = f;
+    const at = wrap ? 0 : f >= e ? e : -1;
+    if (at < 0) { liveSeek('bin', BRG.entries.indexOf(liveNextEntry(f)) * MV.clips.bin.seg); return false; }
+    if (!live.want) { liveSeek('bin', BRG.entries.indexOf(liveNextEntry(f)) * MV.clips.bin.seg); return false; }
+    const n = live.want; live.want = null; live.k = at; live.react = n;
+    if (at === 0) liveGo(n, true, 0);                  // the seam: he is in the first pose already
+    else { live.seg = BRG.entries.indexOf(at); liveSeek(n, 0); liveGo('bin', true, FT(live.seg * MV.clips.bin.seg)); }   // the reaction waits at its start
+    return true;
   }
   function liveWalk(v) {
     const dx = MV.clips.idle.dx; if (!dx || live.cur !== 'idle') return;
@@ -395,7 +477,7 @@
     if (live.cv.style.translate !== x) live.cv.style.translate = x;
   }
   function liveDraw(t) {
-    const gl = live.gl, k = live.oldOK ? (live.fadeAt ? Math.min(1, (t - live.fadeAt) / LIVE_FADE) : 0) : 1;
+    const gl = live.gl, k = live.oldOK ? (live.fadeAt ? (live.fadeMs ? Math.min(1, (t - live.fadeAt) / live.fadeMs) : 1) : 0) : 1;
     gl.viewport(0, 0, MV.w, MV.h); gl.clear(gl.COLOR_BUFFER_BIT);
     if (k < 1) { gl.bindTexture(gl.TEXTURE_2D, live.tx[live.a ^ 1]); gl.uniform1f(live.uk, 1 - k); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     if (live.newOK) { gl.bindTexture(gl.TEXTURE_2D, live.tx[live.a]); gl.uniform1f(live.uk, k); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
@@ -407,10 +489,33 @@
     const v = live.vids[live.cur]; if (!v) return;
     if (root.dataset.shape === 'xs') { if (!v.paused) v.pause(); return; }
     if (v.paused && !v.ended && !document.hidden) v.play().catch(() => {});
-    // an action that ended goes back to the rest loop (from its first frame: the action ended on that pose)
-    if (live.cur !== 'idle' && (v.ended || v.currentTime >= MV.clips[live.cur].dur - 0.03)) {
+    if (BRG) {
+      const fi = Math.floor(v.currentTime * MV.fps + 0.01);
+      if (live.cur === 'bin' || live.cur === 'bout') {     // a bridge plays only its own segment: if the seek did not land (a video
+        const s0 = live.seg * MV.clips[live.cur].seg;      // not loaded yet), seek again and keep the last frame meanwhile
+        if (fi < s0 || fi >= s0 + MV.clips[live.cur].seg) { if (!v.seeking) { try { v.currentTime = FT(s0); } catch (e) { /* not yet */ } } return; }
+      }
+      if (live.cur === 'idle') { if (v.readyState >= 2 && !v.seeking && liveBridge(v, fi)) return; }
+      else if (live.cur === 'bin') {
+        if (fi >= live.seg * MV.clips.bin.seg + BRG.in) { liveGo(live.react, true, FT(0)); return; }   // in the first pose: the reaction
+      } else if (live.cur === 'bout') {
+        if (fi >= live.seg * MV.clips.bout.seg + BRG.out) {   // back in the loop's frame k: on from k+1 (or straight into the next reaction)
+          if (live.want) { const n = live.want; live.want = null; live.react = n; liveGo('bin', true, FT(live.seg * MV.clips.bin.seg)); return; }
+          live.prevF = live.k; liveGo('idle', true, FT(live.k + 1)); return;
+        }
+      } else {
+        if (live.cur === live.react && v.currentTime < 0.2) { liveSeek('bout', live.seg * MV.clips.bout.seg); liveSeek('idle', live.k + 1); }
+        if (v.ended || v.currentTime >= MV.clips[live.cur].dur - 0.03) {   // a reaction ends in the first pose
+          if (live.cur === 'panic' && baseFace === 'panic' && !live.want) { v.currentTime = 0; v.play().catch(() => {}); }
+          else if (live.want) { const n = live.want; live.want = null; live.cur = ''; live.react = n; liveGo(n, true, 0); return; }   // first pose to first pose
+          else if (live.k === 0) { live.prevF = 0; liveGo('idle', true, FT(1)); return; }
+          else { liveGo('bout', true, FT(live.seg * MV.clips.bout.seg)); return; }
+        }
+      }
+    } else if (live.cur !== 'idle' && (v.ended || v.currentTime >= MV.clips[live.cur].dur - 0.03)) {
+      // older videos: an action that ended goes back to the rest loop
       if (live.cur === 'panic' && baseFace === 'panic') { v.currentTime = 0; v.play().catch(() => {}); }
-      else { liveGo('idle', !MV.clips.idle.dx); return; }   // back where it left off: a short dissolve
+      else { liveGo('idle', !MV.clips.idle.dx); return; }
     }
     const fresh = v.readyState >= 2 && !v.seeking && v.currentTime !== live.upT;
     if (fresh) {
@@ -1007,7 +1112,7 @@
     featureName: 'HODL', statLabel: 'HODLs',
     playLabel: 'PLAY', busyLabel: 'LIVE',
     rules: RULES,
-    preload: ['assets/intro.jpg', 'assets/logo.webp', 'assets/bar-frame.webp', 'assets/bar-plaque.webp', 'assets/bar-plaque-sq.webp', 'assets/bar-spin.webp', 'assets/bar-btn.webp', 'assets/bar-i-spin.webp', 'assets/trunk.webp', 'assets/hole.webp', 'assets/hole-lit.webp', 'assets/hero-miser3d.webp', 'assets/nut-copper.webp', 'assets/nut-silver.webp', 'assets/sprout-1.webp', 'assets/snow-off.webp'],
+    preload: ['assets/intro.jpg', 'assets/logo.webp', 'assets/floor-w.webp', 'assets/floor-t.webp', 'assets/bar-frame.webp', 'assets/bar-plaque.webp', 'assets/bar-plaque-sq.webp', 'assets/bar-spin.webp', 'assets/bar-btn.webp', 'assets/bar-i-spin.webp', 'assets/trunk.webp', 'assets/hole.webp', 'assets/hole-lit.webp', 'assets/hero-miser3d.webp', 'assets/nut-copper.webp', 'assets/nut-silver.webp', 'assets/sprout-1.webp', 'assets/snow-off.webp'],
     mount(st, a) {
       api = a; stage = st;
       const app = document.getElementById('lzApp'); if (app) app.classList.add('hx-app');

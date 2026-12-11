@@ -1,0 +1,2 @@
+/* The magpie's motion clips as alpha-packed video (tools/build-video.mjs). */
+window.SFG_VID={"fps":30,"group":{"w":724,"h":770,"box":[226,318,541,757],"hang":[226,617]},"clips":{"mag-idle":{"src":"video/mag-idle.mp4","frames":105,"fps":30,"dur":3.5,"loop":true},"mag-act":{"src":"video/mag-act.mp4","frames":106,"fps":30,"dur":3.5333,"loop":false},"mag-cheer":{"src":"video/mag-cheer.mp4","frames":106,"fps":30,"dur":3.5333,"loop":false},"mag-peer":{"src":"video/mag-peer.mp4","frames":65,"fps":30,"dur":2.1667,"loop":false}}};

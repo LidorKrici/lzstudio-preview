@@ -1,0 +1,2 @@
+/* built by tools/build-fx.mjs */
+window.SO_FX={"burst":{"file":"fx-burst.webp","size":224,"cols":6,"n":12,"fps":30,"loop":false,"add":false,"fade":0.4,"out":"shrink"},"fizz":{"file":"fx-fizz.webp","size":256,"cols":5,"n":25,"fps":30,"loop":false,"add":false,"fade":0.12,"out":"fade"},"aura":{"file":"fx-aura.webp","size":128,"cols":10,"n":100,"fps":30,"loop":true,"add":true,"fade":0,"out":"fade"}};

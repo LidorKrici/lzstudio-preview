@@ -827,3 +827,76 @@ body:has(.sk-stage.sk-tease) .sk-bg{filter:brightness(.42) saturate(.8)}
 #lzApp.sk-bar #lzAction:disabled:not(.busy){opacity:1!important}
 /* the drops count always reads over the sleeping dragon (on a short phone the board sits lower and the dragon reached it) */
 .sk-drops{z-index:2}
+
+/* ===== v7 (after the 2026-11-28 review): one centred bet bar. Balance and win on paper plaques, - and + in real round
+   buttons, turbo and auto beside them; all of it gathered in the middle instead of spread to the screen's edges ===== */
+#lzApp.sk-bar .lz-panel{display:flex!important;justify-content:center;align-items:center;gap:clamp(10px,1.4vw,22px)}
+#lzApp.sk-bar .lz-panel>.sk-bl{order:1;flex:none}
+#lzApp.sk-bar .lz-panel>.sk-bc{order:2;flex:none}
+#lzApp.sk-bar .lz-panel>.sk-br{order:3;flex:none;flex-direction:row-reverse;gap:clamp(10px,1.4vw,22px)}
+#lzApp.sk-bar :is(.lz-wallet,.lz-win){box-sizing:border-box;min-width:clamp(120px,11vw,176px);padding:6px 16px 7px;text-align:center;
+  background:url(assets/ui/paper.webp) center/220px auto;border:2px solid var(--ink);border-radius:12px;box-shadow:inset 0 0 0 3px rgba(242,234,216,.9),inset 0 0 0 4px rgba(27,26,24,.22),0 3px 0 rgba(27,26,24,.25)}
+#lzApp.sk-bar :is(.lz-wallet,.lz-win) .lz-lbl{display:block!important;margin:0 0 3px;font:700 12px/1 var(--lz-font-display);letter-spacing:.2em;color:#6d655a}
+#lzApp.sk-bar :is(.lz-wallet,.lz-win) b{font-size:clamp(17px,2.5vh,26px);overflow:visible;text-overflow:clip}
+#lzApp.sk-bar .lz-win{text-align:center}
+#lzApp.sk-bar .lz-win.has{border-color:var(--red);box-shadow:inset 0 0 0 3px rgba(242,234,216,.9),inset 0 0 0 4px rgba(200,55,45,.4),0 3px 0 rgba(200,55,45,.35)}
+#lzApp.sk-bar .lz-quick{gap:8px}
+/* - + turbo auto: round paper buttons with an ink ring */
+#lzApp.sk-bar :is(#lzMinus,#lzPlus,#lzFast,#lzAuto){background:url(assets/ui/paper.webp) center/120px auto;border:2.5px solid var(--ink);box-shadow:0 3px 0 rgba(27,26,24,.3)}
+#lzApp.sk-bar :is(#lzMinus,#lzPlus){width:clamp(44px,5.8vh,56px);height:clamp(44px,5.8vh,56px)}
+#lzApp.sk-bar :is(#lzMinus,#lzPlus) img{width:54%;height:54%}
+#lzApp.sk-bar :is(#lzFast,#lzAuto){width:clamp(40px,5vh,48px);height:clamp(40px,5vh,48px)}
+#lzApp.sk-bar :is(#lzFast,#lzAuto) img{width:56%;height:56%}
+#lzApp.sk-bar :is(#lzMinus,#lzPlus,#lzFast,#lzAuto):not(:disabled):hover{background:url(assets/ui/paper.webp) center/120px auto;transform:translateY(-2px) scale(1.06)}
+#lzApp.sk-bar :is(#lzMinus,#lzPlus,#lzFast,#lzAuto):active{transform:translateY(2px) scale(.96);box-shadow:0 1px 0 rgba(27,26,24,.3)}
+#lzApp.sk-bar #lzFast[aria-pressed="true"],#lzApp.sk-bar #lzAuto.on{border-color:var(--red);background:url(assets/ui/paper.webp) center/120px auto;box-shadow:0 0 0 3px rgba(200,55,45,.25),0 3px 0 rgba(200,55,45,.35)}
+#lzApp.sk-bar .lz-stepper{gap:clamp(6px,1vw,14px)}
+
+/* phone: two rows. Top: turbo, - PLAY +, auto. Bottom: the balance and the win plaques, each whole */
+@media (max-aspect-ratio:1/1){
+  #lzApp.sk-bar .lz-panel{display:grid!important;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:6px;row-gap:4px;padding:2px 8px 6px}
+  #lzApp.sk-bar :is(.lz-wallet,.lz-win){min-width:0;width:100%;max-width:150px;padding:3px 6px 4px;border-radius:9px;display:block!important;box-shadow:inset 0 0 0 2px rgba(242,234,216,.9),0 2px 0 rgba(27,26,24,.25)}
+  #lzApp.sk-bar .lz-wallet{justify-self:start}
+  #lzApp.sk-bar .lz-win{justify-self:end}
+  #lzApp.sk-bar :is(.lz-wallet,.lz-win) .lz-lbl{font-size:10px!important;letter-spacing:.14em!important;margin:0 0 2px!important}
+  #lzApp.sk-bar :is(.lz-wallet,.lz-win) b{font-size:16px!important;line-height:1.05}
+  #lzApp.sk-bar :is(#lzMinus,#lzPlus){width:44px;height:44px}
+  #lzApp.sk-bar :is(#lzFast,#lzAuto){width:44px;height:44px}
+  #lzApp.sk-bar .lz-stepper{gap:4px}
+  #lzApp.sk-bar #lzFast{justify-self:end;margin-right:6px}
+  #lzApp.sk-bar #lzAuto{justify-self:start;margin-left:6px}
+}
+@media (max-height:330px){
+  #lzApp.sk-bar :is(.lz-wallet,.lz-win){min-width:0;padding:2px 8px;border-radius:8px}
+  #lzApp.sk-bar :is(.lz-wallet,.lz-win) .lz-lbl{display:none!important}
+  #lzApp.sk-bar :is(.lz-wallet,.lz-win) b{font-size:13px!important}
+  #lzApp.sk-bar :is(#lzMinus,#lzPlus,#lzFast,#lzAuto){width:28px;height:28px;border-width:1.5px;box-shadow:none}
+}
+
+/* the room behind the scroll steps back: darker and softly out of focus, so the board is the brightest thing on screen */
+/* (on the whole layer: the room's own candle flicker animates its filter, and would undo one set on the room) */
+.sk-bg{filter:blur(3px) brightness(.6) saturate(.8)}
+body:has(.sk-stage.sk-tease) .sk-bg{filter:blur(3px) brightness(.32) saturate(.7)}
+.sk-bg::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 60% 70% at 50% 45%,rgba(0,0,0,0) 40%,rgba(12,8,5,.5) 100%)}
+
+/* ===== v7 painted UI (art/prod/ui-bar.png, tags.png, 2026-12-02): no frames or shadows drawn in code. Stake lists "border
+   effects" and gradients among what lowers a score, so every plate and button below is a painted picture ===== */
+#lzApp.sk-bar :is(#lzMinus,#lzPlus,#lzFast,#lzAuto),
+#lzApp.sk-bar :is(#lzMinus,#lzPlus,#lzFast,#lzAuto):not(:disabled):hover{background:url(assets/ui/btn-ink.webp) center/100% 100% no-repeat;border:0;box-shadow:none;border-radius:50%}
+#lzApp.sk-bar :is(#lzMinus,#lzPlus,#lzFast,#lzAuto):active{box-shadow:none}
+#lzApp.sk-bar #lzFast[aria-pressed="true"],#lzApp.sk-bar #lzAuto.on{background:url(assets/ui/btn-red.webp) center/100% 100% no-repeat;box-shadow:none}
+#lzApp.sk-bar :is(.lz-wallet,.lz-win),#lzApp.sk-bar .lz-win.has{background:url(assets/ui/plaque.webp) center/100% 100% no-repeat;border:0;box-shadow:none;border-radius:0;padding:9px 22px 10px}
+#lzApp.sk-bar .sk-spinw .lz-amount{background:url(assets/ui/slip.webp) center/100% 100% no-repeat;border:0;border-radius:0;padding:4px 16px}
+#lzApp.sk-bar #lzAction::before{border:0;background:url(assets/ui/btn-ink.webp) center/100% 100% no-repeat;inset:12%}
+.sk-drops{background:url(assets/ui/slip.webp) center/100% 100% no-repeat!important;border:0!important;border-radius:0!important;padding:8px 16px 8px 12px!important}
+.sk-drops.gold{background-image:url(assets/tags/gold.webp)!important}
+.sk-ink{background:url(assets/ui/plaque.webp) center/100% 100% no-repeat;border:0;border-radius:0;padding:9px 14px}
+.sk-ink button[aria-pressed="true"]{background:none}
+.sk-ink button[aria-pressed="false"]{opacity:.5}
+@media (max-aspect-ratio:1/1){
+  #lzApp.sk-bar :is(.lz-wallet,.lz-win),#lzApp.sk-bar .lz-win.has{padding:9px 12px 8px}
+}
+@media (max-height:330px){
+  #lzApp.sk-bar :is(.lz-wallet,.lz-win),#lzApp.sk-bar .lz-win.has{padding:3px 10px}
+  .sk-drops{padding:3px 8px 3px 6px!important}
+}

@@ -1,12 +1,12 @@
 {
   "note": "Derived from publish/math by math/tuning.mjs (standard 3.3). Values are multiples of the play amount.",
   "modes": {
-    "nibble": {
+    "nibble1": {
       "cost": 1,
       "music": {
-        "level_1": 1.5,
-        "level_2": 3.8,
-        "level_3": 54.2
+        "level_1": 0.85,
+        "level_2": 2.1,
+        "level_3": 25
       },
       "bigWinReactionX": 10,
       "winTiersX": [
@@ -17,12 +17,12 @@
         1000
       ]
     },
-    "forage": {
+    "nibble2": {
       "cost": 1,
       "music": {
-        "level_1": 2.7,
-        "level_2": 6.7,
-        "level_3": 84.45
+        "level_1": 1.11,
+        "level_2": 2.61,
+        "level_3": 36.57
       },
       "bigWinReactionX": 10,
       "winTiersX": [
@@ -33,12 +33,204 @@
         1000
       ]
     },
-    "feast": {
+    "nibble3": {
       "cost": 1,
       "music": {
-        "level_1": 4.3,
-        "level_2": 10.3,
-        "level_3": 105.6
+        "level_1": 1.53,
+        "level_2": 3.78,
+        "level_3": 53.5
+      },
+      "bigWinReactionX": 10,
+      "winTiersX": [
+        10,
+        25,
+        50,
+        100,
+        1000
+      ]
+    },
+    "nibble4": {
+      "cost": 1,
+      "music": {
+        "level_1": 2.04,
+        "level_2": 5.04,
+        "level_3": 64.7
+      },
+      "bigWinReactionX": 10,
+      "winTiersX": [
+        10,
+        25,
+        50,
+        100,
+        1000
+      ]
+    },
+    "nibble5": {
+      "cost": 1,
+      "music": {
+        "level_1": 2.49,
+        "level_2": 6.93,
+        "level_3": 84.16
+      },
+      "bigWinReactionX": 10,
+      "winTiersX": [
+        10,
+        25,
+        50,
+        100,
+        1000
+      ]
+    },
+    "forage1": {
+      "cost": 1,
+      "music": {
+        "level_1": 1.02,
+        "level_2": 2.25,
+        "level_3": 31.05
+      },
+      "bigWinReactionX": 10,
+      "winTiersX": [
+        10,
+        25,
+        50,
+        100,
+        1000
+      ]
+    },
+    "forage2": {
+      "cost": 1,
+      "music": {
+        "level_1": 1.62,
+        "level_2": 3.84,
+        "level_3": 57.7
+      },
+      "bigWinReactionX": 10,
+      "winTiersX": [
+        10,
+        25,
+        50,
+        100,
+        1000
+      ]
+    },
+    "forage3": {
+      "cost": 1,
+      "music": {
+        "level_1": 2.43,
+        "level_2": 5.76,
+        "level_3": 74.3
+      },
+      "bigWinReactionX": 10,
+      "winTiersX": [
+        10,
+        25,
+        50,
+        100,
+        1000
+      ]
+    },
+    "forage4": {
+      "cost": 1,
+      "music": {
+        "level_1": 3.75,
+        "level_2": 10.05,
+        "level_3": 98.45
+      },
+      "bigWinReactionX": 10,
+      "winTiersX": [
+        10,
+        25,
+        50,
+        100,
+        1000
+      ]
+    },
+    "forage5": {
+      "cost": 1,
+      "music": {
+        "level_1": 6.62,
+        "level_2": 22.2,
+        "level_3": 136.78
+      },
+      "bigWinReactionX": 10,
+      "winTiersX": [
+        10,
+        25,
+        50,
+        100,
+        1000
+      ]
+    },
+    "feast1": {
+      "cost": 1,
+      "music": {
+        "level_1": 1.35,
+        "level_2": 3,
+        "level_3": 46.57
+      },
+      "bigWinReactionX": 10,
+      "winTiersX": [
+        10,
+        25,
+        50,
+        100,
+        1000
+      ]
+    },
+    "feast2": {
+      "cost": 1,
+      "music": {
+        "level_1": 2.52,
+        "level_2": 6.18,
+        "level_3": 75.7
+      },
+      "bigWinReactionX": 10,
+      "winTiersX": [
+        10,
+        25,
+        50,
+        100,
+        1000
+      ]
+    },
+    "feast3": {
+      "cost": 1,
+      "music": {
+        "level_1": 5.13,
+        "level_2": 15.6,
+        "level_3": 120.9
+      },
+      "bigWinReactionX": 10,
+      "winTiersX": [
+        10,
+        25,
+        50,
+        100,
+        1000
+      ]
+    },
+    "feast4": {
+      "cost": 1,
+      "music": {
+        "level_1": 11.7,
+        "level_2": 43.2,
+        "level_3": 171.3
+      },
+      "bigWinReactionX": 10,
+      "winTiersX": [
+        10,
+        25,
+        50,
+        100,
+        1000
+      ]
+    },
+    "feast5": {
+      "cost": 1,
+      "music": {
+        "level_1": 31,
+        "level_2": 92.23,
+        "level_3": 263.52
       },
       "bigWinReactionX": 10,
       "winTiersX": [
@@ -52,9 +244,9 @@
     "moon": {
       "cost": 100,
       "music": {
-        "level_1": 104.3,
-        "level_2": 236.9,
-        "level_3": 625.95
+        "level_1": 104.05,
+        "level_2": 233.8,
+        "level_3": 617.5
       },
       "bigWinReactionX": 150,
       "winTiersX": [
@@ -68,9 +260,9 @@
     "fullmoon": {
       "cost": 400,
       "music": {
-        "level_1": 424.37,
-        "level_2": 952,
-        "level_3": 2302.5
+        "level_1": 425.5,
+        "level_2": 951,
+        "level_3": 2517.25
       },
       "bigWinReactionX": 338.9,
       "winTiersX": [
@@ -84,9 +276,9 @@
     "rain": {
       "cost": 50,
       "music": {
-        "level_1": 57,
-        "level_2": 119.1,
-        "level_3": 236
+        "level_1": 56.7,
+        "level_2": 121.1,
+        "level_3": 239.6
       },
       "bigWinReactionX": 99.8,
       "winTiersX": [
@@ -99,17 +291,82 @@
     }
   },
   "lossSeconds": {
-    "nibble": {
+    "nibble1": {
       "worst": 1.5,
       "perMushroom": 0.5
     },
-    "forage": {
+    "nibble2": {
+      "worst": 1.5,
+      "perMushroom": 0.5
+    },
+    "nibble3": {
+      "worst": 1.5,
+      "perMushroom": 0.5
+    },
+    "nibble4": {
+      "worst": 1.5,
+      "perMushroom": 0.5
+    },
+    "nibble5": {
+      "worst": 1.5,
+      "perMushroom": 0.5
+    },
+    "forage1": {
       "worst": 2.5,
       "perMushroom": 0.5
     },
-    "feast": {
+    "forage2": {
+      "worst": 2.5,
+      "perMushroom": 0.5
+    },
+    "forage3": {
+      "worst": 2.5,
+      "perMushroom": 0.5
+    },
+    "forage4": {
+      "worst": 2.5,
+      "perMushroom": 0.5
+    },
+    "forage5": {
+      "worst": 2.5,
+      "perMushroom": 0.5
+    },
+    "feast1": {
+      "worst": 4,
+      "perMushroom": 0.5
+    },
+    "feast2": {
+      "worst": 4,
+      "perMushroom": 0.5
+    },
+    "feast3": {
+      "worst": 4,
+      "perMushroom": 0.5
+    },
+    "feast4": {
+      "worst": 4,
+      "perMushroom": 0.5
+    },
+    "feast5": {
       "worst": 4,
       "perMushroom": 0.5
     }
+  },
+  "riskMult": {
+    "nibble1": 0.5,
+    "nibble2": 0.65,
+    "nibble3": 0.9,
+    "nibble4": 1.2,
+    "nibble5": 1.65,
+    "forage1": 0.35,
+    "forage2": 0.6,
+    "forage3": 0.9,
+    "forage4": 1.5,
+    "forage5": 2.65,
+    "feast1": 0.3,
+    "feast2": 0.6,
+    "feast3": 1.3,
+    "feast4": 3,
+    "feast5": 7.75
   }
 }

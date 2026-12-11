@@ -203,12 +203,16 @@ body.ah-busy .ah-signs{opacity:.6;pointer-events:none}
 .ah-icard{flex:1 1 0;max-width:330px;min-width:180px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:clamp(10px,2vh,18px) clamp(10px,1.4vw,18px);box-sizing:border-box;
   background:url("assets/plank.webp") center/100% 100% no-repeat;color:#fff3dc;text-align:center;animation:ahFloat 4s ease-in-out infinite}
 .ah-icard:nth-child(2){animation-delay:-1.3s}.ah-icard:nth-child(3){animation-delay:-2.6s}
-.ah-icard img{height:clamp(40px,9vh,86px);width:auto}
+.ah-icard{--cell:clamp(38px,8vh,78px);overflow:hidden}   /* the new symbols fall in from under the plank's top edge */
+.ah-icard>.ah-mini{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:clamp(2px,.5vw,6px);height:var(--cell)}   /* 05.12 three symbols that tell the feature (introStory in game.js) */
+.ah-cell{display:block;flex:none;width:var(--cell);height:var(--cell)}
+.ah-cell img{display:block;width:100%;height:100%;object-fit:contain;will-change:transform,filter}
 .ah-icard b{font:700 clamp(13px,2.6vh,19px)/1.15 "Cinzel",serif;color:var(--ah-gold);letter-spacing:.04em;-webkit-text-stroke:3px var(--ah-ink);paint-order:stroke fill}
 .ah-icard span{font:500 clamp(12px,2.2vh,15px)/1.3 "Outfit",sans-serif}
 @keyframes ahFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
-.ah-intro .lz-intro-load{position:relative;width:min(70vw,460px);height:clamp(8px,1.4vh,12px);background:#1c110a;border:2px solid #c9973f;border-radius:999px;overflow:hidden}
-.ah-intro .lz-intro-load i#lzIntroBar{background:#ffb347}
+.ah-intro .lz-intro-load{position:relative;width:min(70vw,460px);height:clamp(8px,1.4vh,12px);background:linear-gradient(#0a0d16,#1b1f2b);border:2px solid #4a4b52;border-radius:999px;overflow:hidden;box-shadow:0 0 0 1px #0b0d14,inset 0 2px 4px rgba(0,0,0,.6)}
+.ah-intro .lz-intro-load i#lzIntroBar{background:linear-gradient(90deg,#b8320c,#ff7a1a 55%,#ffd27a);box-shadow:0 0 10px #ff8a2a}   /* 06.12 molten iron in an iron track */
+.lz-intro.ah-intro::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 60% 34% at 50% 60%,rgba(4,7,16,.5),transparent 75%),linear-gradient(to bottom,transparent 55%,rgba(4,7,16,.45))}   /* 06.12 a soft shade behind the boards, so they stand off the sky */
 .ah-intro .lz-intro-play{flex:none;width:clamp(64px,14vh,120px);height:clamp(64px,14vh,120px);padding:0;border:0;border-radius:0;background:url("assets/b-play.webp") center/contain no-repeat;color:transparent;font-size:0}
 .ah-intro .lz-intro-play:focus-visible{outline:0}
 .ah-intro .lz-intro-play:disabled{opacity:.55}
@@ -216,15 +220,20 @@ body.ah-busy .ah-signs{opacity:.6;pointer-events:none}
 @keyframes ahPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
 .ah-intro .lz-intro-fine,.ah-skip{margin:0;font-size:clamp(12px,2.6vh,16px);font-weight:600;color:#fff3dc;-webkit-text-stroke:3px var(--ah-ink);paint-order:stroke fill}
 .ah-skip{display:flex;align-items:center;gap:6px}
-.ah-skip input{width:18px;height:18px;accent-color:#c2461a}
+.ah-skip{cursor:pointer}
+.ah-skip input{appearance:none;-webkit-appearance:none;margin:0;width:18px;height:18px;flex:none;border:2px solid #c9973f;border-radius:4px;background:rgba(9,14,28,.85);display:grid;place-content:center;cursor:pointer}
+.ah-skip input::after{content:"";width:9px;height:5px;border:solid #ffb347;border-width:0 0 3px 3px;transform:translateY(-1px) rotate(-45deg);opacity:0}
+.ah-skip input:checked::after{opacity:1}
+.ah-skip input:focus-visible{outline:2px solid #ffb347;outline-offset:2px}
 .ah-intro .lz-intro-err{color:#fff3dc;background:#1c110a;padding:8px 14px;border-radius:12px}
 .ah-intro .lz-studio{display:none}
 .lz-intro.ah-intro.out{animation:ahIntroOut .5s ease-in forwards}
 @keyframes ahIntroOut{to{opacity:0;transform:scale(1.06)}}
-@media (max-height:640px) and (min-aspect-ratio:1/1){.ah-intro .lz-intro-logo{width:min(46vw,28vh,400px)}.ah-icard img{height:clamp(32px,7vh,60px)}.ah-intro .lz-intro-play{width:clamp(56px,11vh,96px);height:clamp(56px,11vh,96px)}}
+@media (max-height:640px) and (min-aspect-ratio:1/1){.ah-intro .lz-intro-logo{width:min(46vw,28vh,400px)}.ah-icard{--cell:clamp(30px,6.5vh,54px)}.ah-intro .lz-intro-play{width:clamp(56px,11vh,96px);height:clamp(56px,11vh,96px)}}
 @media (max-height:440px){.ah-intro .lz-intro-fine{display:none}.ah-icard span{display:none}.ah-icard{min-width:120px;padding:6px}}
 @media (max-height:300px){.ah-intro .lz-intro-cards{display:none!important}.ah-intro .lz-intro-logo{width:min(46vw,46vh)}.ah-intro .lz-intro-play{width:56px;height:56px}}
-@media (max-aspect-ratio:4/5){.ah-intro .lz-intro-cards{flex-direction:column;align-items:center}.ah-icard{width:min(86vw,360px);max-width:none;flex:none;flex-direction:row;text-align:left}.ah-icard img{height:clamp(36px,6vh,60px)}.ah-icard>div{display:flex;flex-direction:column}}
+@media (max-aspect-ratio:4/5){.ah-intro .lz-intro-cards{flex-direction:column;align-items:center}.ah-icard{width:min(86vw,360px);max-width:none;flex:none;flex-direction:column;--cell:clamp(30px,4.6vh,44px)}.ah-icard>div{display:flex;flex-direction:column}.ah-intro .lz-intro-logo{width:min(50vw,21vh,400px)}.ah-intro .lz-intro-cards{gap:clamp(4px,1vh,10px)}.ah-intro .lz-intro-in{gap:clamp(5px,1vh,10px)}.ah-icard b{font-size:clamp(13px,1.9vh,16px)}.ah-icard span{font-size:12px;line-height:1.25}}
+@media (max-aspect-ratio:4/5) and (max-height:760px){.ah-icard span{display:none}}   /* a small phone: the planks keep their story and title, the words are in the rules */
 @media (prefers-reduced-motion:reduce){.ah-icard,.ah-intro .lz-intro-play,.ah-app .ah-sign{animation:none!important}}
 
 /* ---------- The bonus card: the title, the spins, one line on what stays; it goes on its own ---------- */
@@ -251,12 +260,20 @@ body.ah-busy .ah-signs{opacity:.6;pointer-events:none}
 @media (max-height:300px) and (min-aspect-ratio:1/1){.ah-quick{position:fixed;top:6px;left:calc(max(6px,env(safe-area-inset-left,0px)) + (var(--ah-s) + 6px) * 2);z-index:4}#lzFast,#lzAuto{height:var(--ah-s)!important}}
 
 /* ---------- The wooden plank keeps its gold corners: drawn in nine pieces, only its middle stretches (Lidor, 28.11) ---------- */
-.ah-icard,.ah-app .ah-sign,#lzFast,#lzAuto{background:none!important;border-style:solid!important;border-image:url("assets/plank.webp") 28% 9% fill / 1 / 0 stretch!important}
-.ah-icard{border-width:clamp(14px,2.6vh,24px) clamp(18px,2.2vw,30px)!important;padding:2px 4px!important;align-items:center}
+.ah-app .ah-sign,#lzFast,#lzAuto{background:none!important;border-style:solid!important;border-image:url("assets/plank.webp") 28% 9% fill / 1 / 0 stretch!important}
+/* 06.12 (Lidor: "make it prettier"): the intro planks are small iron boards in the game board's own frame (tools/build-intro.mjs).
+   intro-frame.webp is 764x680: its bars' inner edges at x 114 / 650 and y 128 / 618, the ice inside 260 px from the left and right
+   and 200 from the top. --f is the frame's size on screen; the border sits on the bars, the frame's outer margin and ice reach past it */
+.ah-icard{--f:.32;border-style:solid;border-color:transparent;border-width:calc(128px * var(--f)) calc(114px * var(--f)) calc(62px * var(--f));
+  border-image:url("assets/intro-frame.webp") 200 259 125 260 / calc(200px * var(--f)) calc(259px * var(--f)) calc(125px * var(--f)) calc(260px * var(--f)) / 0 round;
+  background:radial-gradient(ellipse at 50% 30%,rgba(255,138,42,.16),transparent 70%),rgba(9,14,28,.9);background-clip:padding-box;
+  padding:clamp(8px,1.4vh,14px) 10px clamp(10px,1.6vh,16px);margin:0 calc(-30px * var(--f));max-width:370px;align-items:center;box-shadow:none}
+@media (max-height:640px) and (min-aspect-ratio:1/1){.ah-icard{--f:.26}}
+@media (max-aspect-ratio:4/5){.ah-icard{--f:.22;padding:6px 8px 8px;margin:calc(-50px * var(--f)) 0}.ah-intro .lz-intro-logo{width:min(46vw,19vh,400px)}}
+@media (max-width:640px) and (min-aspect-ratio:4/5){.ah-intro .lz-intro-cards{flex-wrap:nowrap}.ah-icard{min-width:0;--f:.22;--cell:clamp(26px,5.4vh,40px);padding:6px 6px 8px}.ah-icard span{display:none}.ah-icard b{font-size:clamp(11px,2.2vh,15px)}}   /* 06.12 a narrow window (537x551): three small iron plates in one row, titles only, or the third falls off the screen */
 .ah-icard>div{display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center}
 .ah-app .ah-sign{border-width:clamp(10px,1.9vh,16px) clamp(14px,1.6vw,22px)!important;padding:0 2px!important;aspect-ratio:auto!important;min-height:calc(var(--ah-s) * 1.25)}
 #lzFast,#lzAuto{border-width:6px 10px!important;padding:0 2px!important}
-@media (max-aspect-ratio:4/5){.ah-icard>div{align-items:flex-start;text-align:left}}
 .ah-intro .lz-intro-play{box-shadow:none!important;min-width:0!important;border-radius:50%!important;padding:0!important} /* station:ok — the shell's red shadow under PLAY off: it showed as a cut square (Lidor, 28.11) */
 
 /* ---------- The feature cards and the fire switch: painted art (28.11). The words are in the picture; the price is
@@ -499,3 +516,122 @@ body.ah-busy .ah-signs,body.ah-busy .ah-app .lz-modes,body.ah-busy #lzMinus,body
 .ah-app #lzFast[hidden],.ah-app #lzAuto[hidden]{display:none!important}
 /* while a bonus plays the buy cards and the fire modes step aside on every screen: the bonus' heat gauge stood over them (Lidor, 01.12) */
 body.ah-fs .ah-app .ah-signs,body.ah-fs .ah-app .lz-modes{visibility:hidden}
+
+/* =====================================================================================================================
+   02.12, after Stake's second review ("Poor bet UI bar", "Low quality assets"): one calm bar, like the big studios'.
+   Wide screens: one dark rounded bar under the board's frame: the balance and the win, the play amount with its
+   arrows, turbo, autoplay, and the big spin button at its end. No painted wood panels inside it.
+   ===================================================================================================================== */
+.ah-app[data-lay="land"] .lz-panel{height:calc(var(--ah-spin) + 4px)!important}
+.ah-app[data-lay="land"] .ah-bc.ah-row{flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;gap:calc(var(--ah-s) * .24)!important;
+  height:calc(var(--ah-s) * 1.2);box-sizing:border-box;padding:0 0 0 calc(var(--ah-s) * .42)!important;
+  background:linear-gradient(180deg,rgba(34,24,17,.94),rgba(12,8,6,.94));border:1px solid rgba(230,182,92,.5);border-radius:calc(var(--ah-s) * .6);
+  box-shadow:0 8px 22px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,222,160,.14)}
+.ah-app[data-lay="land"] .ah-top{display:contents!important}
+.ah-app[data-lay="land"] .ah-pw{order:1!important;flex:1 1 auto!important;min-width:0!important;width:auto!important;height:100%!important;border:0!important;border-image:none!important;
+  padding:0 calc(var(--ah-s) * .2) 0 0!important;display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;gap:calc(var(--ah-s) * .3)!important}
+.ah-app[data-lay="land"] .ah-pb{order:2!important;flex:none!important;width:auto!important;max-width:none!important;height:calc(var(--ah-s) * .86)!important;border:0!important;border-image:none!important;
+  background:rgba(0,0,0,.42)!important;border-radius:calc(var(--ah-s) * .22)!important;padding:0 calc(var(--ah-s) * .16) 0 calc(var(--ah-s) * .26)!important;gap:calc(var(--ah-s) * .34)!important;
+  box-shadow:inset 0 0 0 1px rgba(230,182,92,.22)}
+.ah-app[data-lay="land"] .ah-pb #lzPlus,.ah-app[data-lay="land"] .ah-pb #lzMinus{width:calc(var(--ah-s) * .44)!important;height:calc(var(--ah-s) * .44)!important}
+.ah-app[data-lay="land"] .ah-arrows{flex-direction:column!important;gap:2px!important}
+.ah-app[data-lay="land"] .ah-top>#lzFast{order:3;width:calc(var(--ah-s) * .9)!important;height:calc(var(--ah-s) * .9)!important}
+.ah-app[data-lay="land"] .ah-top>#lzAuto{order:4;width:calc(var(--ah-s) * .9)!important;height:calc(var(--ah-s) * .9)!important}
+.ah-app[data-lay="land"] .ah-top>.ah-spin{order:5;margin:0 calc(var(--ah-s) * -.1) 0 calc(var(--ah-s) * .04)}
+/* the words: small gold labels, big white numbers, the win in gold */
+.ah-app[data-lay="land"] .ah-pw .lz-wallet,.ah-app[data-lay="land"] .ah-pw .lz-win{flex-direction:column!important;align-items:flex-start!important;gap:0!important}
+.ah-app[data-lay="land"] .ah-pw .lz-win{align-items:flex-end!important}
+.ah-app[data-lay="land"] .lz-lbl,.ah-app[data-lay="land"] .ah-pb .lz-amount::before{font:700 calc(var(--ah-s) * .2)/1.1 "Outfit",sans-serif!important;letter-spacing:.14em!important;color:#d9b66a!important;margin:0!important}
+.ah-app[data-lay="land"] .ah-pw .lz-wallet b,.ah-app[data-lay="land"] .ah-pw .lz-win b,.ah-app[data-lay="land"] .ah-pb .lz-amount b{font:700 calc(var(--ah-s) * .4)/1.15 "Outfit",sans-serif!important;color:#fff6e6!important;-webkit-text-stroke:0!important;max-width:none}
+.ah-app[data-lay="land"] .ah-pw .lz-win.has b{color:var(--ah-gold)!important}
+
+/* the phone: - and + as real round buttons (they were two thin signs), and the balance line a little clearer */
+.ah-app[data-lay="phone"] .ah-pb #lzPlus,.ah-app[data-lay="phone"] .ah-pb #lzMinus{width:calc(var(--ah-s) * .86)!important;height:calc(var(--ah-s) * .86)!important;
+  background:radial-gradient(circle at 50% 35%,#3a281b,#140c07)!important;border:2px solid rgba(230,182,92,.75)!important;color:#f3d48c!important;
+  font:600 calc(var(--ah-s) * .5)/1 "Outfit",sans-serif!important;box-shadow:0 3px 8px rgba(0,0,0,.5)}
+.ah-app[data-lay="phone"] .ah-bc.ah-row::after{border-top:1px solid rgba(230,182,92,.28)}
+.ah-app[data-lay="phone"] .lz-wallet b,.ah-app[data-lay="phone"] .lz-win b,.ah-app[data-lay="phone"] .ah-pb .lz-amount b{font-weight:700!important;color:#fff6e6!important}
+.ah-app[data-lay="phone"] .lz-win.has b{color:var(--ah-gold)!important}
+
+/* the fire mode that is off: solid and dimmed, not see-through (it read like a broken button) */
+.ah-app .lz-modes button[aria-pressed="false"]{opacity:1!important;filter:grayscale(.45) brightness(.62)!important}
+.ah-app .lz-modes button[aria-pressed="false"]:hover{filter:grayscale(.2) brightness(.8)!important}
+
+/* =====================================================================================================================
+   02.12, the redraw (style A) and the shared bar. The bet bar is LZ.Bar (_shared/bar): the old bar's rules above no longer
+   reach anything (the side panel is hidden by the shell). Beside the board stay only the painted bonus cards and the fire
+   switch, both new paintings: the card's title is painted on it, the price sits on its empty gold plate.
+   ===================================================================================================================== */
+.ah-app .ah-sign{background:url("assets/buy-bellows.webp") center/contain no-repeat!important;aspect-ratio:1.36!important;padding:0!important;justify-content:flex-end!important}
+.ah-app .ah-sign[data-card="runesong"]{background-image:url("assets/buy-song.webp")!important}
+.ah-app .ah-sign[data-card="mountain"]{background-image:url("assets/buy-mountain.webp")!important}
+.ah-app .ah-sign span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.ah-app .ah-sign small{position:absolute;left:50%;bottom:9%;transform:translateX(-50%);color:#2a1406!important;-webkit-text-stroke:0!important;font:800 clamp(11px,calc(var(--ah-cardw,190px) * .085),20px)/1 "Cinzel",serif!important}
+.ah-app .lz-modes{background:none!important;padding:0!important;gap:6px!important;flex-direction:column}
+.ah-app .lz-modes button{background:url("assets/mode-normal.webp") center/contain no-repeat!important;aspect-ratio:3.2;height:auto!important;width:var(--ah-modew,clamp(150px,22vh,240px))!important;padding:0!important;position:relative;-webkit-text-stroke:0!important}
+.ah-app .lz-modes button[data-mode="stoke"]{background-image:url("assets/mode-stoke.webp")!important}
+.ah-app .lz-modes button b{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.ah-app .lz-modes button small{position:absolute;right:4%;top:-8%;color:#ffcf5a!important;-webkit-text-stroke:3px #2a1406!important;paint-order:stroke fill;font:800 clamp(11px,1.8vh,16px)/1 "Outfit",sans-serif!important}
+.ah-app .lz-modes button[aria-pressed="false"]{filter:brightness(.55) saturate(.6)}
+.ah-app .lz-modes button[aria-pressed="true"]{filter:none}
+.ah-app[data-lay="phone"] .lz-modes,.ah-app[data-lay="land"] .lz-modes{flex-direction:row!important}
+.ah-stagebox[data-land="1"] .lz-modes{left:1.2%;top:18%}
+.ah-stagebox .lz-replay{position:absolute;left:50%;bottom:2%;transform:translateX(-50%);padding:6px 12px;border-radius:8px;background:rgba(12,12,14,.82);color:#fff}
+/* 02.12 (Lidor, the bar must look exactly like the Hacksaw / Odin's Vault picture): the scene runs under the bar, the boxes
+   float over it, the bar is one compact group in the middle (not stretched across the screen), and its boxes are bigger */
+body.lzb-shell .lz-app.ah-app{padding-bottom:0!important}
+.lzb[data-size="desk"]{--b:min(clamp(54px,6.6vh,76px),calc(var(--ah-bw,99999px) / 15.2))!important;--s:calc(var(--b) * 1.7)!important;--gap:calc(var(--b) * .14)!important}   /* 05.12 no wider than the board's frame: on a taller screen it reached into the smith's corner and lifted him into the air (Lidor) */
+.lzb[data-size="desk"] .lzb-body{max-width:calc(var(--b) * 15.2);margin:0 auto}
+.lzb[data-size="desk"] .lzb-lbl{font-size:calc(var(--b) * .2)}
+.ah-stagebox[data-land="1"] .lz-modes{left:1.2%;top:3%}
+/* 02.12, Lidor's second look: the fire switches stand under the bonus cards on a wide screen (away from the hero), both
+   bright: the one in use glows, the other is plain but never dim (a dim switch read as broken). The prices are bright. */
+.ah-stagebox[data-land="1"] .ah-signs{right:1%;top:2%;align-items:center;width:clamp(130px,26vh,250px)}
+.ah-stagebox[data-land="1"] .ah-sign{width:100%!important}
+.ah-signs .lz-modes{position:static!important;flex-direction:column!important;gap:4px!important;margin-top:6px;width:88%}
+.ah-signs .lz-modes button{width:100%!important}
+.ah-app .lz-modes button[aria-pressed="false"]{filter:brightness(.92)!important}
+.ah-app .lz-modes button[aria-pressed="true"]{filter:brightness(1.12) drop-shadow(0 0 10px rgba(255,160,50,.75))!important}
+.ah-app .ah-sign small{color:#fff6e2!important;-webkit-text-stroke:3px #2a1406!important;paint-order:stroke fill}
+.ah-app .ah-stagebox .ah-signs .lz-modes{flex-direction:column!important;align-items:stretch!important;width:92%!important;margin-top:8px!important}
+.ah-app .ah-stagebox .ah-signs .lz-modes button{width:100%!important;height:auto!important}
+/* =====================================================================================================================
+   02.12 "less, not more" (docs/השוואה-האקסו/מסקנות.md): beside the board only one round BUY BONUS button. The three bonus
+   cards and the fire switch wait in its menu, over the board's middle. The phone keeps its row of cards under the board.
+   ===================================================================================================================== */
+.ah-buy{position:absolute;z-index:4;width:var(--ah-buyw,110px);display:flex;flex-direction:column;align-items:center;gap:4px;padding:0;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+/* 05.12 (Lidor: "BUY BONUS should be made in Higgsfield, not like this in code"): the painted button, a forged iron ring with
+   glowing seams, frost and gold letters (art/ui/buy-bonus.png, round 27). Its words stay in the page for screen readers only */
+.ah-buyring{position:relative;width:100%;aspect-ratio:424/440;display:block;background:url(assets/buy-bonus.webp) center/contain no-repeat;filter:drop-shadow(0 8px 14px rgba(0,0,0,.55));transition:transform .18s cubic-bezier(.2,.8,.2,1),filter .18s}
+.ah-buy:hover .ah-buyring{transform:scale(1.05);filter:drop-shadow(0 8px 14px rgba(0,0,0,.55)) drop-shadow(0 0 14px rgba(255,150,60,.55))}
+.ah-buy:active .ah-buyring{transform:scale(.96)}
+.ah-buyring b,.ah-buyring i{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ah-buy small{display:none;font:800 clamp(10px,calc(var(--ah-buyw,110px) * .11),15px)/1 "Outfit",sans-serif;color:#ff9a4a;white-space:nowrap;-webkit-text-stroke:3px #070a12;paint-order:stroke fill}
+body.ah-stoke .ah-buy small{display:block}
+body.ah-busy .ah-buy{opacity:.45;pointer-events:none}
+body.ah-fs .ah-buy{opacity:0;visibility:hidden;pointer-events:none}
+.ah-buy:focus-visible{outline:2px solid #f3c37a;outline-offset:4px;border-radius:12px}
+.ah-buymenu{position:absolute;z-index:9;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:12px;padding:14px 20px 20px;border-radius:16px;background:rgba(9,14,28,.96);border:2px solid #a8763f;box-shadow:0 24px 70px rgba(0,0,0,.7);max-width:96vw;max-height:94%;overflow:auto;animation:ahMenuIn .2s cubic-bezier(.2,.8,.2,1)}
+.ah-buymenu[hidden]{display:none!important}
+@keyframes ahMenuIn{from{opacity:0;transform:translate(-50%,-47%) scale(.97)}to{opacity:1;transform:translate(-50%,-50%)}}
+.ah-buyhead{position:relative;align-self:stretch;text-align:center}
+.ah-buyhead b{font:800 clamp(14px,2.6vh,22px)/1.4 "Cinzel",serif;letter-spacing:.16em;color:#f1e6cf}
+.ah-buyx{position:absolute;right:-8px;top:-4px;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:#c8d2e0;font:400 28px/1 sans-serif;cursor:pointer}
+.ah-buyx:hover{background:rgba(255,255,255,.08)}
+.ah-app .ah-stagebox .ah-buymenu .ah-signs{position:static!important;display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;justify-content:center!important;align-items:flex-start!important;gap:12px!important;width:auto!important;transform:none!important;opacity:1}
+.ah-app .ah-stagebox .ah-buymenu .ah-sign{width:clamp(120px,22vh,210px)!important}
+.ah-app .ah-stagebox .ah-buymenu .ah-signs .lz-modes{position:static!important;flex-basis:100%;flex-direction:row!important;justify-content:center!important;align-items:center!important;width:100%!important;margin-top:4px!important;gap:10px!important}
+.ah-app .ah-stagebox .ah-buymenu .ah-signs .lz-modes button{width:min(clamp(140px,24vh,240px),calc(var(--ah-cardw,190px) * 1.3))!important}   /* 06.12 the phone too: both inside the board */
+@media (prefers-reduced-motion:reduce){.ah-buymenu{animation:none}.ah-buy img{transition:none}}
+/* 05.12 the bonuses show inside the emptied board (Lidor): no dark box of its own, the board is the box; the cards rise in one by one */
+.ah-app .ah-stagebox .ah-buymenu{background:none;border:0;box-shadow:none;padding:0;gap:clamp(8px,2.2vh,18px);overflow:visible;animation:none;justify-content:center}
+.ah-app .ah-stagebox .ah-buymenu .ah-buyhead b{text-shadow:0 2px 10px rgba(0,0,0,.8),0 0 18px rgba(255,140,60,.5)}
+.ah-app .ah-stagebox .ah-buymenu .ah-sign{width:var(--ah-cardw,190px)!important;animation:ahCardUp .42s cubic-bezier(.2,1.3,.4,1) both}
+.ah-app .ah-stagebox .ah-buymenu .ah-sign:nth-child(2){animation-delay:.08s}
+.ah-app .ah-stagebox .ah-buymenu .ah-sign:nth-child(3){animation-delay:.16s}
+.ah-app .ah-stagebox .ah-buymenu .ah-sign:nth-child(4){animation-delay:.24s}
+.ah-app .ah-stagebox .ah-buymenu .lz-modes{animation:ahCardUp .42s .3s cubic-bezier(.2,1.3,.4,1) both}
+/* 07.12 (Lidor: a card vanished under the mouse): the rise stays in the list on hover, so leaving a card never replays it from invisible */
+@media (hover:hover){.ah-app .ah-stagebox .ah-buymenu .ah-sign:not(:disabled):hover{animation:ahCardUp .42s cubic-bezier(.2,1.3,.4,1) both,ahSway 1.2s ease-in-out infinite}}
+@keyframes ahCardUp{from{opacity:0;transform:translateY(40px) scale(.9)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.ah-app .ah-stagebox .ah-buymenu .ah-sign,.ah-app .ah-stagebox .ah-buymenu .lz-modes{animation:none!important}}

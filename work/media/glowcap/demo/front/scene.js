@@ -25,12 +25,12 @@
 
   // ---------- look ----------
   const COL = { dew: 0x3ff2d8, bluecap: 0x4aa8ff, violet: 0xc77dff, lantern: 0xa55cff, gold: 0xffc23d, wilted: 0x8a7f8f, poison: 0x9bff2e, moon: 0xcfe3ff, redcap: 0xff5a4a, crystals: 0xffc23d, giant: 0xa55cff, cloud: 0x8fd0ff, coral: 0xff9fb8, earthstar: 0x3fd8c0 };
-  const HEIGHT = { dew: 1.35, bluecap: 1.55, violet: 1.75, lantern: 2.4, gold: 2.25, wilted: 1.7, poison: 2.05, moon: 2.55, basket: 2.0, pouch: 1.55, cart: 2.25, bud: .4, redcap: 2.2, cloud: 2.4, coral: 2.5, earthstar: 1.75 };
-  const EMIT = { dew: 0.62, bluecap: 0.6, violet: 0.55, lantern: 0.6, gold: 0.7, wilted: 0.04, poison: 0.42, moon: 0.85, basket: 0.07, pouch: 0.08, cart: 0.07, bud: 0.2, redcap: 0.3, crystals: 0.75, giant: 0.5, stump: 0.05, cloud: 0.4, coral: 0.38, earthstar: 0.36 };
+  const HEIGHT = { dew: 1.35, bluecap: 1.55, violet: 1.75, lantern: 2.4, gold: 2.25, wilted: 1.7, poison: 2.05, moon: 2.55, basket: 2.0, pouch: 1.55, cart: 2.25, bud: .4, redcap: 2.2, cloud: 2.4, coral: 2.5, earthstar: .75 };   // the earthstar is a flat star twice as wide as tall: sized by height it came out 3.7 wide. Now ~1.6, like the violet (Lidor 2026-12-10)
+  const EMIT = { firefly: 0.5, dew: 0.62, bluecap: 0.6, violet: 0.55, lantern: 0.6, gold: 0.7, wilted: 0.04, poison: 0.42, moon: 0.85, basket: 0.07, pouch: 0.08, cart: 0.07, bud: 0.2, redcap: 0.3, crystals: 0.75, giant: 0.5, stump: 0.05, cloud: 0.4, coral: 0.38, earthstar: 0.36 };
   const TINT = { dew: 0x7dfff0, bluecap: 0x7ab8ff, violet: 0xd49bff, lantern: 0xc08bff, gold: 0xffd27a, cloud: 0x9fd8ff };   // glow colour (the texture still gives the pattern)
   const MODEL_OF = {};   // kind -> model, when a kind borrows another's model
   const VAR_COL = { giantteal: 0x3fd8e8, giantamber: 0xffa040 };   // halo colour of a colour variant
-  const LOAD_ORDER = ['lantern', 'dew', 'bluecap', 'violet', 'basket', 'bud', 'gold', 'poison', 'wilted', 'moon', 'pouch', 'cart', 'redcap', 'crystals', 'giant', 'stump', 'budteal', 'budblue', 'budamber', 'giantteal', 'giantamber', 'cloud', 'coral', 'earthstar'];
+  const LOAD_ORDER = ['lantern', 'dew', 'bluecap', 'violet', 'basket', 'bud', 'gold', 'poison', 'wilted', 'moon', 'pouch', 'cart', 'redcap', 'crystals', 'giant', 'stump', 'budteal', 'budblue', 'budamber', 'giantteal', 'giantamber', 'cloud', 'coral', 'earthstar', 'firefly'];
   // pouch / basket / cart. `top`: where a picked mushroom lands, `h`: the top of the whole thing (for the win counter above it)
   const CONTAINER = { nibble: { model: 'pouch', top: 1.0, h: 1.6 }, forage: { model: 'basket', top: 1.05, h: 2.05 }, feast: { model: 'cart', top: 1.15, h: 2.3 } };
 
@@ -145,18 +145,27 @@
     const takeLight = (color) => { const L = pool.reduce((a, b) => a.userData.busy <= b.userData.busy ? a : b); L.userData.busy = performance.now(); L.color.setHex(color); return L; };
 
     // composer
-    const comp = new T.EffectComposer(R);
+    // sharp image (Lidor 2026-12-10, "האיכות לא משהו"): the composer gets its own MSAA target and the screen pixel ratio,
+    // otherwise the glow pass draws everything at 1x with no edge smoothing
+    const comp = new T.EffectComposer(R, new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: mobile ? 2 : 4 }));
     comp.addPass(new T.RenderPass(scene, cam));
     const bloom = new T.UnrealBloomPass(new T.Vector2(512, 512), 0.78, 0.5, 0.78);
     comp.addPass(bloom); comp.addPass(new T.OutputPass());
 
     // backdrop (painted far garden), moon and sky
     const GLOW = glowTex(), DOT = dotTex();
-    const back = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ color: 0xffffff, fog: false, depthWrite: false }));
+    const back = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ color: 0xffffff, fog: false, depthWrite: false, toneMapped: false }));
     back.renderOrder = -10; scene.add(cam); cam.add(back);
-    new T.TextureLoader().load('assets/backdrop.webp', t => { t.colorSpace = T.SRGBColorSpace; back.material.map = t; back.material.needsUpdate = true; fitBack(); });
+    new T.TextureLoader().load('assets/backdrop.webp', t => { t.colorSpace = T.SRGBColorSpace; t.anisotropy = R.capabilities.getMaxAnisotropy(); back.material.map = t; back.material.needsUpdate = true; fitBack(); });
+    // a second painting of the same garden, with an amber mother mushroom in the middle instead of the turquoise one:
+    // the two fade into each other slowly, turquoise → amber → turquoise (Lidor 2026-12-10)
+    const backB = new T.Mesh(back.geometry, new T.MeshBasicMaterial({ color: 0xffffff, fog: false, depthWrite: false, toneMapped: false, transparent: true, opacity: 0 }));
+    backB.renderOrder = -9; backB.position.z = .01; back.add(backB);
+    new T.TextureLoader().load('assets/backdrop-b.webp', t => { t.colorSpace = T.SRGBColorSpace; t.anisotropy = R.capabilities.getMaxAnisotropy(); backB.material.map = t; backB.material.needsUpdate = true; });
     const moon = new T.Group();
-    const moonDisc = new T.Sprite(new T.SpriteMaterial({ map: moonTex(), fog: false, depthWrite: false, color: 0xffffff }));
+    // the moon: a lit 3D sphere with the NASA map and crater relief, rendered by tools/moon-render.mjs (Lidor 2026-12-10)
+    const moonDisc = new T.Sprite(new T.SpriteMaterial({ map: moonTex(), fog: false, depthWrite: false, color: 0xffffff, transparent: true }));
+    new T.TextureLoader().load('assets/moon.webp', t => { t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; moonDisc.material.map = t; moonDisc.material.needsUpdate = true; });
     const moonHalo = new T.Sprite(new T.SpriteMaterial({ map: GLOW, fog: false, depthWrite: false, color: 0xbfd4ff, blending: T.AdditiveBlending, opacity: .8 }));
     moonHalo.scale.setScalar(2.4); moon.add(moonHalo, moonDisc); moon.renderOrder = -9; moonDisc.renderOrder = -8; moonHalo.renderOrder = -9;
     cam.add(moon);
@@ -253,6 +262,59 @@
     }
     const wait = ms => tw(ms, () => {});
 
+    // ---------- real animation (Lidor 2026-12-11, after Stake's "Poor animations") ----------
+    // Effects and the Toxic Shroom himself are Kling clips (art/anim, built by tools/build-anim.mjs), not code motion.
+    function vidEl(name, loop) {
+      const v = document.createElement('video');
+      v.src = 'assets/anim/' + name + '.mp4'; v.muted = true; v.playsInline = true; v.setAttribute('playsinline', '');
+      v.preload = 'auto'; v.loop = !!loop; v.load();
+      return v;
+    }
+    function vidTex(v, ry, oy) {
+      const t = new T.VideoTexture(v); t.colorSpace = T.SRGBColorSpace; t.minFilter = T.LinearFilter; t.generateMipmaps = false;
+      t.repeat.set(1, ry); t.offset.set(0, oy); return t;
+    }
+    const playV = v => { const p = v.play(); if (p && p.catch) p.catch(() => {}); };
+    // effects: shot on black, drawn additive (black adds nothing), always facing the camera
+    const FX_START = .3, FX_LEN = 2.7;
+    // a soft round mask: the clip's square edges never show
+    const FX_MASK = canvasTex(128, (g, n) => { const r = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); r.addColorStop(0, '#fff'); r.addColorStop(.55, '#fff'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, n, n); }, false);
+    const fxPool = {};
+    ['birth', 'gold', 'red', 'poison', 'fountain'].forEach(n => {
+      fxPool[n] = [0, 1].map(() => {
+        const v = vidEl('fx-' + n);
+        const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: vidTex(v, 1, 0), alphaMap: FX_MASK, transparent: true, depthWrite: false, depthTest: false,
+          blending: T.AdditiveBlending, fog: false, toneMapped: false }));
+        m.visible = false; m.renderOrder = 8; m.frustumCulled = false; scene.add(m);
+        return { v, m, busy: false };
+      });
+    });
+    function fx(n, at, size, op = 1, len = FX_LEN) {
+      const pool = fxPool[n], f = pool.find(x => !x.busy) || pool[0];
+      f.busy = true; f.m.position.copy(at); f.m.scale.setScalar(size); f.m.material.opacity = op; f.m.visible = true;
+      f.v.currentTime = FX_START; playV(f.v);   // always at speed 1 (60 fps clips, Lidor's rule)
+      return tw(len * 1000 / speed, k => { f.m.quaternion.copy(cam.quaternion); f.m.material.opacity = op * (k > .65 ? (1 - k) / .35 : 1); }, ease.lin)
+        .then(() => { f.m.visible = false; f.v.pause(); f.busy = false; });
+    }
+    // the Toxic Shroom: an alpha-packed clip (colour on top, alpha below), one idle loop and two reactions that end on its pose
+    const shroomV = { idle: vidEl('shroom-idle', true), laugh: vidEl('shroom-laugh'), grumpy: vidEl('shroom-grumpy') };
+    const shroomTex = {}; Object.entries(shroomV).forEach(([k, v]) => { shroomTex[k] = { c: vidTex(v, .5, .5), a: vidTex(v, .5, 0) }; });
+    const shroomMat = new T.MeshBasicMaterial({ map: shroomTex.idle.c, alphaMap: shroomTex.idle.a, transparent: true, depthWrite: false, fog: false, toneMapped: false });
+    const shroomGeo = new T.PlaneGeometry(1, 1); shroomGeo.translate(0, .5, 0);
+    const shroom = new T.Mesh(shroomGeo, shroomMat); shroom.renderOrder = 4; scene.add(shroom);
+    let shroomNow = 'idle', shroomBusy = 0;
+    function shroomShow(k) {
+      shroomNow = k; shroomMat.map = shroomTex[k].c; shroomMat.alphaMap = shroomTex[k].a; shroomMat.needsUpdate = true;
+    }
+    function shroomPlay(k) {
+      const v = shroomV[k]; if (!v) return;
+      const id = ++shroomBusy;
+      v.currentTime = 0; playV(v); shroomShow(k);
+      v.onended = () => { if (id === shroomBusy) shroomShow('idle'); };
+    }
+    playV(shroomV.idle);
+    document.addEventListener('pointerdown', () => { if (shroomV.idle.paused) playV(shroomV.idle); }, { passive: true });
+
     // ---------- models ----------
     const tmpl = {};
     const loader = noBlob(new T.GLTFLoader()); loader.setMeshoptDecoder(T.MeshoptDecoder);
@@ -261,15 +323,23 @@
     function addContainer(n) { if (contModels[n] || !tmpl[n]) return; const o = spawn(n); if (n === 'basket') addShadow(o, 1.35, .8); contModels[n] = o; o.visible = (CONTAINER[curMode] || CONTAINER.forage).model === n; basketG.add(o); }
     function prep(name, g) {
       const m = g.scene, box = new T.Box3().setFromObject(m), size = box.getSize(new T.Vector3()), c = box.getCenter(new T.Vector3());
-      const root = new T.Group(); m.position.set(-c.x, -box.min.y, -c.z); root.add(m);
+      // centre on the foot, not on the whole box: a cap that leans or droops (the wilted one) pushed the box centre
+      // sideways, so the mushroom stood off its spot (Lidor 2026-12-10)
+      m.updateMatrixWorld(true);
+      const foot = new T.Box3(), v = new T.Vector3(), yCut = box.min.y + size.y * .15;
+      m.traverse(o => { if (!o.isMesh) return; const p = o.geometry.attributes.position; for (let k = 0; k < p.count; k += 2) { v.fromBufferAttribute(p, k).applyMatrix4(o.matrixWorld); if (v.y < yCut) foot.expandByPoint(v); } });
+      const fc = foot.isEmpty() ? c : foot.getCenter(new T.Vector3());
+      const root = new T.Group(); m.position.set(-fc.x, -box.min.y, -fc.z); root.add(m);
       root.userData.h = size.y;
-      m.traverse(o => { if (o.isMesh) { o.material.emissive = new T.Color(0xffffff); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = EMIT[name] || .3; o.material.envMapIntensity = .8; } });
+      m.traverse(o => { if (o.isMesh) { o.material.emissive = new T.Color(0xffffff); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = EMIT[name] || .3; o.material.envMapIntensity = .8;
+        // no square glint (Lidor 2026-12-10): the room light panels showed as a square on every glossy cap, so the models are matte
+        o.material.roughnessMap = null; o.material.metalnessMap = null; o.material.roughness = .8; o.material.metalness = 0; } });
       tmpl[name] = root;
     }
     function load(onProgress) {
       let done = 0;
       return Promise.all(LOAD_ORDER.map(n => fetch('assets/3d/' + n + '.glb').then(r => { if (!r.ok) throw new Error(n); return r.arrayBuffer(); })
-        .then(buf => new Promise((res, rej) => loader.parse(buf, '', g => { prep(n, g); if (n === 'basket' || n === 'pouch' || n === 'cart') addContainer(n); if (n.startsWith('bud')) budModels(n); done++; decorate(); if (onProgress) onProgress(done / LOAD_ORDER.length, n); res(); }, rej)))));
+        .then(buf => new Promise((res, rej) => loader.parse(buf, '', g => { prep(n, g); if (n === 'basket' || n === 'pouch' || n === 'cart') addContainer(n); if (n.startsWith('bud')) budModels(n); if (n === 'firefly') addFirefly(); done++; decorate(); if (onProgress) onProgress(done / LOAD_ORDER.length, n); res(); }, rej)))));
     }
     // Living mushrooms (Lidor: "אנימציות"). The mesh itself bends from its foot and breathes in the
     // vertex shader (the foot stays planted, the cap leads, the stem follows: one soft body, no parts turning).
@@ -333,7 +403,7 @@
       const g = new T.Group();
       const mound = new T.Mesh(moundGeo, soilMat); mound.scale.set(1.5, .22, 1.3);
       const sprout = new T.Group();
-      const capMat = new T.MeshStandardMaterial({ color: 0x4e3a58, roughness: .28, emissive: 0x2fd8c0, emissiveIntensity: .05 });
+      const capMat = new T.MeshStandardMaterial({ color: 0x4e3a58, roughness: .8, emissive: 0x2fd8c0, emissiveIntensity: .05 });
       const bud = { mats: [capMat] };
       sprout.add(makeBud(capMat, 1));
       if (i % 3 !== 1) { const b2 = makeBud(capMat, .68); b2.position.set(.2, 0, .08); b2.rotation.z = -.22; sprout.add(b2); }
@@ -364,7 +434,7 @@
       for (let i = 0; i < 15; i++) {
         let x, z;
         if (portrait) { const r = Math.floor(i / 3), c = i % 3; x = (c - 1) * 2.45 + (r % 2 ? .4 : -.4); z = (r - 2) * 2.05 - .8; }
-        else { const r = Math.floor(i / 5), c = i % 5; x = (c - 2) * 2.2 + (r === 1 ? .55 : -.2); z = (r - 1) * 2.45 - .6; }
+        else { const r = Math.floor(i / 5), c = i % 5; x = (c - 2) * 1.85 + (r === 1 ? .45 : -.1); z = (r - 1) * 3.1 - .2; }   // rows spread toward the camera (Lidor 2026-12-10: no empty ground in front)
         spots[i].g.position.set(x + (Rn() - .5) * .35, 0, z + (Rn() - .5) * .3);
       }
     }
@@ -383,10 +453,43 @@
       else grow();
     }
     // the container sits at the front left, turned toward the garden (Lidor: "לצד שמאל, שלא יהיה ממש באמצע")
-    function placeBasket() { if (portrait) basketG.position.set(-1.9, 0, 6.0); else basketG.position.set(-4.1, 0, 6.6); basketG.rotation.y = portrait ? .15 : .4; }
+    function placeBasket() { if (portrait) basketG.position.set(-1.9, 0, 6.0); else basketG.position.set(-6.1, 0, 3.3); basketG.rotation.y = portrait ? .15 : .4;
+      if (portrait) shroom.position.set(2.0, 0, 5.8); else shroom.position.set(5.0, 0, 2.8);   // right of the garden, in front of the small right-hand leaves
+      shroom.scale.setScalar(portrait ? 2.6 : 3.0); }
 
     // ---------- decoration: small glowing mushrooms around the clearing (not part of the round) ----------
     const deco = new T.Group(); scene.add(deco);
+
+    // ---------- mist (Lidor 2026-12-10: "the game wrapped in smoke, like the painting") ----------
+    // Two painted layers from Higgsfield (art/mist): a bank of ground mist and thin drifting wisps, made seamless
+    // side to side. A few wide sheets stand at different depths and slide slowly at different speeds and directions.
+    const mist = [];
+    // Each sheet stands on the ground (its own soft bottom edge meets the soil, so there is no cut line) and is
+    // squashed low: mist hugs the floor, it does not hide the sky.
+    // the sheets fade out at their left and right ends, so no straight edge ever shows
+    const mistEnds = canvasTex(64, (g, sz) => { const l = g.createLinearGradient(0, 0, sz, 0); l.addColorStop(0, '#000'); l.addColorStop(.3, '#fff'); l.addColorStop(.7, '#fff'); l.addColorStop(1, '#000'); g.fillStyle = l; g.fillRect(0, 0, sz, sz); });
+    function mistSheet(file, w, h, x, z, op, speed, tint, ry = 0, pf = .55) {
+      const m = new T.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0, depthWrite: false, fog: false, alphaMap: mistEnds });
+      const o = new T.Mesh(new T.PlaneGeometry(w, h), m); o.position.set(x, h / 2 + (z < -6 ? -h * .06 : 0), z); o.rotation.y = ry; o.renderOrder = 2;
+      scene.add(o); mist.push({ o, op, speed, pf, ph: Math.random() * 6, x0: x, sway: w > 20 ? 1.2 : .6 });
+      new T.TextureLoader().load(file, t => { const c = t.clone(); c.colorSpace = T.SRGBColorSpace; c.wrapS = T.RepeatWrapping; c.offset.x = Math.random(); m.map = c; m.needsUpdate = true; });
+    }
+    // Lidor 2026-12-10, with the painting beside it: the back stays clear and crisp ("in the painting there is hardly
+    // any smoke at the back"); the fog lies in FRONT, rolling over the soil, thickest at the bottom and the two sides
+    mistSheet('assets/mist-ground.webp', 48, 1.6, 0, -10.5, .3, .0035, 0xc8e0ff);    // only a faint glow on the horizon
+    mistSheet('assets/mist-ground.webp', 16, 3, -11.5, 2, .8, .005, 0xb0a8e4, .5, .5);   // the left side, near
+    mistSheet('assets/mist-ground.webp', 16, 3, 11.5, 2, .8, -.005, 0xb0a8e4, -.5, .5);  // the right side, near
+    mistSheet('assets/mist-ground.webp', 36, 1.9, 0, 5.6, .75, .006, 0xb4acdf, 0, 0);    // thick fog rolling along the bottom (not on a phone: it would hide the basket)
+    mistSheet('assets/mist-wisps.webp', 36, 1.6, 0, 7.5, .5, -.008, 0xb0a8dc, 0, 0);     // and wisps curling in front of it
+    // and a veil lying on the soil itself, so the standing banks melt into the ground instead of ending on a line
+    {
+      const fade = canvasTex(64, (g, sz) => { const l = g.createLinearGradient(0, 0, 0, sz); l.addColorStop(0, '#000'); l.addColorStop(.25, '#fff'); l.addColorStop(.6, '#fff'); l.addColorStop(1, '#000'); g.fillStyle = l; g.fillRect(0, 0, sz, sz); });
+      const m = new T.MeshBasicMaterial({ color: 0xb0a8e0, transparent: true, opacity: 0, depthWrite: false, fog: false, alphaMap: fade });
+      const o = new T.Mesh(new T.PlaneGeometry(44, 16), m); o.rotation.x = -Math.PI / 2; o.position.set(0, .03, 3); o.renderOrder = 1;
+      scene.add(o); mist.push({ o, op: .6, speed: .004, pf: .6, ph: 1 });
+      new T.TextureLoader().load('assets/mist-wisps.webp', t => { const c = t.clone(); c.colorSpace = T.SRGBColorSpace; c.wrapS = T.RepeatWrapping; c.repeat.set(1.4, 1); m.map = c; m.needsUpdate = true; });
+    }
+    const perches = [];   // tops of the background mushrooms the firefly lands on (filled in decorate)
     const DECO = [['bluecap', -9.2, -3.2, 1.7], ['dew', -8.1, -2.4, 1.0], ['gold', -9.9, -1.4, 1.1], ['dew', -7.6, 3.2, .9], ['violet', -8.8, 2.6, 1.5],
       ['dew', 9.4, -3.4, 1.6], ['bluecap', 8.3, -2.6, .95], ['violet', 10.1, -1.8, 1.9], ['bluecap', -4.2, -5.6, 1.0], ['gold', -3.0, -6.0, .75],
       ['dew', 3.6, -5.8, 1.2], ['bluecap', 4.6, -5.3, .85], ['dew', 0.6, -6.4, .9], ['lantern', -12.5, -6.5, 3.6], ['bluecap', 12.8, -6.8, 3.0],
@@ -405,8 +508,48 @@
         if (COL[d[0]]) { const halo = new T.Sprite(new T.SpriteMaterial({ map: GLOW, color: VAR_COL[model] || COL[d[0]], transparent: true, opacity: d[0] === 'giant' ? .2 : .32, depthWrite: false, blending: T.AdditiveBlending }));
         halo.scale.setScalar(Math.min(5, d[3] * 2.2)); halo.position.y = d[3] * .75; o.add(halo); }
         o.userData.phase = i; deco.add(o);
+        if (d[2] < -5 && d[3] >= 2.6 && Math.abs(d[1]) < 10 && d[0] !== 'crystals' && d[0] !== 'stump') perches.push(new T.Vector3(d[1], d[3] * .9 * (d[0] === 'giant' ? .93 : .97), d[2]));
       });
     }
+
+    // A firefly model flies over the garden (Lidor 2026-12-10, model from Tripo). Real motion only: it glides
+    // on a smooth looping path, turns toward where it is going and banks into the turns. The wings stay as
+    // modelled (no flapping parts), and its lantern breathes slowly like a real firefly's.
+    let fly = null;
+    function addFirefly() {
+      if (fly || !tmpl.firefly) return;
+      const src = tmpl.firefly, o = src.clone(true), size = 1.5;
+      o.traverse(x => { if (x.isMesh) x.material = x.material.clone(); });
+      o.scale.setScalar(size / src.userData.h); o.position.y = -size / 2;
+      const g = new T.Group(), body = new T.Group(); body.rotation.order = 'YXZ'; body.add(o); g.add(body);
+      const halo = new T.Sprite(new T.SpriteMaterial({ map: GLOW, color: 0xd8ff6a, transparent: true, opacity: .3, depthWrite: false, blending: T.AdditiveBlending }));
+      halo.scale.setScalar(2); halo.position.y = -size * .2; g.add(halo);
+      fly = { g, body, halo, mats: [], yaw: Math.PI / 2, mode: 'away', wait: 0, k: 0, dur: 1, at: -1, size,
+        p0: new T.Vector3(-17, 5, -8), c1: new T.Vector3(), c2: new T.Vector3(), p1: new T.Vector3(), prev: new T.Vector3(-17, 5, -8), land: false };
+      g.position.copy(fly.p0);
+      o.traverse(x => { if (x.isMesh) fly.mats.push(x.material); });
+      scene.add(g);
+    }
+    // Lidor 2026-12-10: "a real flight: it lands on a mushroom in the back, then flies on". Each leg is a smooth
+    // curve: it rises off the cap, cruises, and comes down onto the next cap from above, slowing to a soft landing.
+    // Now and then a leg ends off screen, it waits there a little and comes back.
+    // Lidor 2026-12-10: it lives on the big mushrooms at the back, flies little (a short hop to a neighbouring cap
+    // now and then) and always shows its face to the player
+    function flyLeg() {
+      if (!perches.length) { fly.wait = 1; return; }
+      const top = i => fly.p1.copy(perches[i]).setY(perches[i].y + fly.size * .38);
+      if (fly.at < 0) { fly.at = Math.floor(Math.random() * perches.length); fly.g.position.copy(top(fly.at)); fly.mode = 'rest'; fly.wait = 2 + Math.random() * 3; return; }
+      const here = perches[fly.at], near = perches.map((p, i) => ({ i, d: p.distanceTo(here) })).filter(o => o.i !== fly.at).sort((x, y) => x.d - y.d).slice(0, 2);
+      fly.p0.copy(fly.g.position); fly.at = near[Math.floor(Math.random() * near.length)].i; fly.land = true; top(fly.at);
+      const dist = fly.p0.distanceTo(fly.p1), lift = .7 + Math.min(1.2, dist * .1);
+      fly.c1.copy(fly.p0).lerp(fly.p1, .25); fly.c1.y = Math.max(fly.p0.y, fly.p1.y) + lift; fly.c1.z += (Math.random() - .5) * 1.2;
+      fly.c2.copy(fly.p0).lerp(fly.p1, .8); fly.c2.y = fly.p1.y + .9; fly.c2.z += (Math.random() - .5) * .8;
+      fly.dur = 1 + dist / 2.6; fly.k = 0; fly.mode = 'fly';
+    }
+    const bez = (a, b, c, d, k, out) => { const u = 1 - k; return out.set(
+      u * u * u * a.x + 3 * u * u * k * b.x + 3 * u * k * k * c.x + k * k * k * d.x,
+      u * u * u * a.y + 3 * u * u * k * b.y + 3 * u * k * k * c.y + k * k * k * d.y,
+      u * u * u * a.z + 3 * u * u * k * b.z + 3 * u * k * k * c.z + k * k * k * d.z); };
 
     // ---------- intro garden ----------
     const intro = new T.Group(); scene.add(intro);
@@ -429,13 +572,16 @@
     function fitGame() {
       // The camera looks at the garden (and the basket) from above-front, as close as it can while all of it stays
       // between the side controls, the top bar and the bet bar; then it re-aims so the garden sits centred in that window.
-      const elev = portrait ? .62 : .36;
+      const elev = portrait ? .62 : .36;   // the original angle (Lidor 2026-12-10)
       const pts = [];
-      spots.forEach(s => { pts.push(s.g.position.clone().add(new T.Vector3(0, 1.4, 0)), s.g.position.clone().add(new T.Vector3(0, 0, .6))); });
+      spots.forEach(s => { s.g.scale.setScalar(portrait ? 1 : 1.25);   // bigger sprouts on wide screens (Lidor 2026-12-10)
+        pts.push(s.g.position.clone().add(new T.Vector3(0, 1.4 * s.g.scale.y, 0)), s.g.position.clone().add(new T.Vector3(0, 0, .6 * s.g.scale.y))); });
       const bp = basketG.position; pts.push(bp.clone().add(new T.Vector3(0, 2.4, 0)), bp.clone().add(new T.Vector3(1.1, 0, 1.1)), bp.clone().add(new T.Vector3(-1.1, 0, 1.1)));
+      // the Toxic Shroom stays in the window too, clear of the side buttons (Lidor 2026-12-11)
+      const sp = shroom.position, ss = shroom.scale.x; pts.push(sp.clone().add(new T.Vector3(.42 * ss, .8 * ss, 0)), sp.clone().add(new T.Vector3(.42 * ss, 0, .3)), sp.clone().add(new T.Vector3(-.3 * ss, 0, .3)));
       const box = new T.Box3().setFromPoints(pts), ctr = box.getCenter(new T.Vector3()); ctr.y = .3;
       const dir = new T.Vector3(0, Math.sin(elev), Math.cos(elev));
-      const yLo = -1 + 2 * barFrac + .02, yHi = portrait ? 1 - 2 * topFrac - .03 : .42, xLim = portrait ? .94 : .74, yMid = (yLo + yHi) / 2;
+      const yLo = -1 + 2 * barFrac + .02, yHi = portrait ? 1 - 2 * topFrac - .03 : .6, xLim = portrait ? .94 : .74, yMid = (yLo + yHi) / 2;
       const look = ctr.clone();
       let dist = 20;
       for (let pass = 0; pass < 6; pass++) {
@@ -450,7 +596,8 @@
         dist = hi;
         cam.position.copy(look).addScaledVector(dir, dist); cam.lookAt(look); cam.updateMatrixWorld();
         let y0 = 9, y1 = -9; pts.forEach(p => { const v = p.clone().project(cam); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); });
-        const off = (y0 + y1) / 2 - yMid;                         // NDC: positive = garden too high, aim higher to push it down
+        // the garden sits down on the bet bar (Lidor 2026-12-10: no empty ground in front); spare room goes to the sky
+        const off = y0 - yLo;       // NDC: positive = garden too high, aim higher to push it down
         look.y += off * dist * Math.tan(cam.fov * Math.PI / 360) * .95;
       }
       camGame.pos.copy(look).addScaledVector(dir, dist); camGame.look.copy(look);
@@ -462,7 +609,7 @@
     function layout(w, h, bar, top) {
       W = w; H = h; barFrac = (bar || 0) / h; topFrac = (top || 0) / h;
       portrait = w / h < .9;
-      R.setPixelRatio(Math.min(dprMax, devicePixelRatio || 1));
+      const pr = Math.min(dprMax, devicePixelRatio || 1); R.setPixelRatio(pr); comp.setPixelRatio(pr);
       R.setSize(w, h, false); comp.setSize(w, h);
       bloom.resolution.set(w * (mobile ? .5 : .75), h * (mobile ? .5 : .75));
       cam.aspect = w / h; cam.fov = portrait ? 46 : 36; cam.updateProjectionMatrix();
@@ -485,7 +632,7 @@
       const frac = sIntro + (sGame - sIntro) * camBlend, sz = frac * 2 * hh;
       moon.position.set(x * hw, y * hh, -d);
       moonDisc.scale.setScalar(sz); moonHalo.scale.setScalar(sz * (2.1 + f * .6));
-      moonHalo.material.opacity = (.5 + f * .4) * (.45 + .55 * camBlend);
+      moonHalo.material.opacity = (.22 + f * .18) * (.45 + .55 * camBlend);
       moonDisc.material.color.setScalar(.84 + .16 * camBlend);
     }
 
@@ -497,6 +644,7 @@
       requestAnimationFrame(frame);
       const dt = Math.min(.05, (now - last) / 1000); last = now; t += dt; tNow = t;
       wobble(dt);
+      shroom.rotation.y = Math.atan2(cam.position.x - shroom.position.x, cam.position.z - shroom.position.z);
       for (let i = tweens.length - 1; i >= 0; i--) {
         const w = tweens[i], k = Math.min(1, (now - w.t0) / w.dur);
         w.fn(w.e(k), k);
@@ -512,6 +660,43 @@
       }
       ffGeo.attributes.position.needsUpdate = true;
       ffMat.opacity = .65 + Math.sin(t * 2.1) * .2;
+      for (const m of mist) {
+        const mm = m.o.material; if (!mm.map) continue;
+        mm.map.offset.x += m.speed * 3 * dt;   // Lidor 2026-12-10: "it barely moves"
+        if (m.sway) { m.o.position.x = m.x0 + Math.sin(t * .22 + m.ph) * m.sway; m.o.scale.y = 1 + .1 * Math.sin(t * .37 + m.ph * 2); }   // the banks roll and swell
+        mm.opacity = m.op * (portrait ? m.pf : 1) * (.82 + .18 * Math.sin(t * .35 + m.ph));   // a phone looks down steeper, so it sees more of it
+      }
+      // the backdrop breathes between its two colours: ~6 s on each, ~4 s to fade
+      if (backB.material.map) { const q = Math.max(0, Math.min(1, .5 + Math.sin(t * Math.PI / 10) * .9)); backB.material.opacity = q * q * (3 - 2 * q); }
+      // the firefly
+      if (fly) {
+        let bank = 0, pitch = 0;
+        if (fly.mode === 'fly') {
+          fly.k = Math.min(1, fly.k + dt / fly.dur);
+          const e = fly.k * fly.k * (3 - 2 * fly.k), arc = Math.sin(Math.PI * fly.k);     // eases out of the take-off and into the landing
+          bez(fly.p0, fly.c1, fly.c2, fly.p1, e, fly.g.position);
+          // an insect never flies a perfect line: a small weave, gone at take-off and touch-down
+          fly.g.position.x += Math.sin(t * 2.3) * .22 * arc; fly.g.position.y += Math.sin(t * 3.7 + 1) * .12 * arc; fly.g.position.z += Math.cos(t * 1.9) * .18 * arc;
+          const v = tmpV.copy(fly.g.position).sub(fly.prev), vx = v.x / Math.max(dt, 1e-3);
+          bank = Math.max(-.35, Math.min(.35, -vx * .12));                       // leans into the hop
+          pitch = Math.max(-.25, Math.min(.25, -v.y / Math.max(dt, 1e-3) * .06));
+          if (fly.k >= 1) { fly.mode = 'rest'; fly.wait = 6 + Math.random() * 8; }
+        } else {
+          fly.wait -= dt;
+          if (fly.mode === 'rest') fly.g.position.y = fly.p1.y + Math.sin(t * 1.4) * .012;   // breathing on the cap
+          if (fly.wait <= 0) flyLeg();
+        }
+        fly.prev.copy(fly.g.position);
+        fly.body.rotation.x += (pitch - fly.body.rotation.x) * Math.min(1, dt * 5);
+        fly.body.rotation.z += (bank - fly.body.rotation.z) * Math.min(1, dt * 5);
+        // the face always turns to the player (toward the camera), only a little toward where it is going
+        const face = Math.atan2(cam.position.x - fly.g.position.x, cam.position.z - fly.g.position.z) + bank * .6;
+        let dy = face - fly.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); fly.yaw += dy * Math.min(1, dt * 3);
+        fly.body.rotation.y = fly.yaw - Math.PI / 2;   // the model looks along +x
+        const glow = .5 + .5 * Math.sin(t * 1.4);
+        fly.mats.forEach(m => { m.emissiveIntensity = .35 + glow * .4; });
+        fly.halo.material.opacity = .12 + glow * .28;
+      }
       // particles
       for (let i = 0; i < PN; i++) {
         if (pLife[i * 2 + 1] <= 0) continue;
@@ -634,7 +819,7 @@
       s.sprout.scale.setScalar(.001); s.sprout.position.x = 0; s.lit = 0;
       const at = spotPos(i, .12);
       burst(at, 0x6a4632, big ? 26 : 16, 1.8, 1.5, .7, .11);
-      burst(spotPos(i, .35), col, big ? 34 : bad ? 10 : 18, 1.4, 1.1, .9, .15);
+      if (kind === 'poison') fx('poison', spotPos(i, .9), 3.6, .9); else if (kind !== 'wilted') fx(big ? 'gold' : 'birth', spotPos(i, .8), big ? 3.2 : 2.3, .75);
       shock(at, col, big ? 3.4 : 2.4);
       if (big) { shakeT = .22; shakeAmp = .22; }
       // 3. the leap: up out of the soil (stretched thin), down (squash), then a damped spring to rest
@@ -677,7 +862,7 @@
       }, ease.inOut);
       basketG.attach(o); o.userData.y = o.position.y - .25; o.position.y = o.userData.y; basketItems.push(o);
       tw(320, k => { basketG.scale.set(basketScale * (1 + .1 * Math.sin(k * Math.PI)), basketScale * (1 - .13 * Math.sin(k * Math.PI)), basketScale * (1 + .1 * Math.sin(k * Math.PI))); }, ease.lin);
-      burst(end, 0xffe6a8, 14, 1.1, .8, .6, .12);
+      fx('gold', end.clone().add(new T.Vector3(0, .3, 0)), 1.6 * basketScale, .7, 1.6);
     }
     // The wilted one: it droops and greys, and the basket gives a sad dip.
     async function wilt(i) {
@@ -696,9 +881,9 @@
     async function double(i) {
       const s = spots[i], o = s.item; if (!o) return;
       const at = spotPos(i, 1.2);
+      fx('red', at, 4.2);
       for (let n = 0; n < 2; n++) {
         await tw(210, (k, raw) => { const p = Math.sin(raw * Math.PI); o.scale.set(1 + .2 * p, 1 + .14 * p, 1 + .2 * p); o.userData.light.intensity = 5 + 9 * p; }, ease.lin);
-        burst(at, n ? 0xffffff : COL.redcap, n ? 26 : 34, 2.2, 1.3, .9, .15);
       }
       shakeT = .18; shakeAmp = .18;
       await toBasket(i);
@@ -712,8 +897,8 @@
       const L = o.userData.light;
       await tw(330, k => { const w = 1 + .28 * k + Math.sin(k * 40) * .04 * k; o.scale.set(w, 1 + .12 * k, w); L.intensity = 5 + 10 * k; }, ease.in);
       const at = spotPos(i, .8);
-      burst(at, COL.poison, 120, 3.4, 1.4, 1.6, .34);
-      burst(at, 0x5b2a7a, 50, 2.2, .8, 1.8, .3);
+      fx('poison', at, 5, .85);
+      burst(at, COL.poison, 40, 3.4, 1.4, 1.6, .3);
       shakeT = .35; shakeAmp = .5;
       tw(140, k => o.scale.setScalar(Math.max(.001, 1 - k)));
       const fogFrom = scene.fog.color.getHex();
@@ -770,6 +955,23 @@
       items.forEach(o => { const p = o.getWorldPosition(new T.Vector3()); burst(p, 0xfff2c8, 6, .8, 1.6, 1, .14); tw(380, k => o.scale.setScalar(Math.max(.001, .38 * (1 - k)))).then(() => o.parent && o.parent.remove(o)); });
       await wait(400);
     }
+    // End of a round (Lidor 2026-12-10): the sprouts nobody picked open too, faded, to show what was hiding there.
+    async function reveal(list) {
+      list.forEach(({ i, kind }, n) => {
+        const s = spots[i]; if (s.picked) return;
+        s.picked = true;
+        const o = spawn(kind); o.userData.sway = true; s.g.add(o); s.item = o;
+        o.traverse(x => { if (x.isMesh) { x.material.transparent = true; x.material.opacity = 0; x.material.emissiveIntensity *= .5; } });
+        o.scale.setScalar(.001);
+        const sc = (kind === 'earthstar' ? .4 : .95) / (HEIGHT[kind] || 1.6);   // every kind the same small height
+        wait(n * 55).then(() => {
+          tw(160, k => s.sprout.scale.setScalar(Math.max(.001, 2.1 * (1 - k))));
+          burst(spotPos(i, .2), kind === 'poison' ? COL.poison : 0x6a4632, kind === 'poison' ? 12 : 6, 1, .8, .5, .1);
+          tw(420, k => { o.scale.setScalar(Math.max(.001, sc * k)); o.traverse(x => { if (x.isMesh) x.material.opacity = .8 * Math.min(1, k); }); }, ease.back);   // small, like a sprout that opened
+        });
+      });
+      await wait(list.length * 55 + 480);
+    }
     // Clear the garden for the next round.
     async function reset(instant) {
       push.k = 0;
@@ -779,12 +981,26 @@
       tw(fade, k => ms.forEach(m => { if (m.userData.c0) m.color.copy(m.userData.c0).lerp(new T.Color(0x4a5a2a), .75 * rotten * (1 - k)); }));
       rotten = 0;
       items.forEach(o => tw(fade, k => o.scale.setScalar(Math.max(.001, .38 * (1 - k)))).then(() => o.parent && o.parent.remove(o)));
-      spots.forEach(s => {
-        if (s.item) { const o = s.item, L = o.userData.light; s.item = null; tw(fade, k => { o.scale.setScalar(Math.max(.001, 1 - k)); if (L) L.intensity *= .8; }).then(() => { o.parent && o.parent.remove(o); if (L) { L.intensity = 0; L.userData.busy = 0; } }); }
-        if (s.picked) { s.picked = false; tw(instant ? 1 : 380, k => s.sprout.scale.setScalar(Math.max(.001, 2.1 * k)), ease.back); }
+      // Lidor 2026-12-10: the next PLAY used to snap (the revealed mushrooms jumped to full size, then vanished, and the
+      // sprouts popped back with an overshoot). Now the mushrooms sink softly into the soil from the size they have, and
+      // the sprouts rise again in a gentle wave, without overshoot.
+      const sink = instant ? 1 : 480;
+      spots.forEach((s, i) => {
+        if (s.item) {
+          const o = s.item, L = o.userData.light, s0 = o.scale.x, y0 = o.position.y, ms2 = [];
+          o.traverse(x => { if (x.isMesh && x.material.transparent) ms2.push([x.material, x.material.opacity]); });
+          s.item = null;
+          tw(sink, k => { o.scale.setScalar(Math.max(.001, s0 * (1 - k))); o.position.y = y0 - .25 * k; ms2.forEach(([m, op]) => { m.opacity = op * (1 - k); }); if (L) L.intensity *= .9; }, ease.inOut)
+            .then(() => { o.parent && o.parent.remove(o); if (L) { L.intensity = 0; L.userData.busy = 0; } });
+        }
+        if (s.picked) {
+          s.picked = false;
+          if (instant) s.sprout.scale.setScalar(2.1);
+          else { s.sprout.scale.setScalar(.001); wait(260 + (i % 5) * 45 + Math.floor(i / 5) * 30).then(() => tw(520, k => s.sprout.scale.setScalar(Math.max(.001, 2.1 * k)), ease.out)); }
+        }
         s.lit = 0;
       });
-      if (!instant) await wait(300);
+      if (!instant) await wait(700);
     }
 
     // ---------- bonus ----------
@@ -830,8 +1046,8 @@
     // ---------- celebration fountain ----------
     function fountain(tier) {
       const n = 30 + tier * 25, at = basketScreen ? basketTop() : new T.Vector3();
-      burst(at.clone().add(new T.Vector3(0, .5, 0)), 0xffc23d, Math.min(120, n), 2.6 + tier * .5, 3 + tier, 1.8, .2);
-      burst(at.clone().add(new T.Vector3(0, .5, 0)), 0x3ff2d8, Math.min(80, n * .6), 2.2 + tier * .4, 2.6 + tier, 1.6, .18);
+      fx('fountain', at.clone().add(new T.Vector3(0, 1.6 + tier * .5, 0)), 4.5 + tier * 1.2, 1);
+      if (tier) fx('gold', at.clone().add(new T.Vector3(0, 2.2, 0)), 4 + tier, .9);
     }
 
     spots.forEach(s => s.g.scale.setScalar(.001)); basketG.scale.setScalar(.001);
@@ -839,8 +1055,9 @@
     return {
       load, layout, introProgress, introReady, introExit, skipIntro, get introOn() { return introOn; },
       setContainer(m, instant) { curMode = m; if (!introOn) setContainer(m, instant); else showContainer(m); },
-      light, relax, grow, toBasket, wilt, poison, double, reset, bank, setPatch, moonRise, rainMood, swell, fountain, guard, caught, puff,
+      light, relax, grow, reveal, toBasket, wilt, poison, double, reset, bank, setPatch, moonRise, rainMood, swell, fountain, guard, caught, puff,
       shake(a, s) { shakeAmp = a; shakeT = s; },
+      shroom: shroomPlay,
       setSpeed(v) { speed = v; },
       spotScreen: (i, y = 1.4) => toScreen(spotPos(i, y)), basketScreen,
       // The player's own pick: the free sprout nearest the pointer, within about half the gap to its neighbours.

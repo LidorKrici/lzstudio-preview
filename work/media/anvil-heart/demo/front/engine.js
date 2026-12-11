@@ -75,7 +75,8 @@ window.AH = (() => {
     for (const p of parts) {
       if ((p.layer || 0) !== layer) continue;
       const im = IMG[p.img]; if (!im) continue;
-      const left = p.life - p.age, a = p.alpha * (left < p.fade ? left / p.fade : 1);
+      const left = p.life - p.age; let a = p.alpha * (left < p.fade ? left / p.fade : 1);
+      if (p.ceil != null && p.y < p.ceil) { a *= 1 - (p.ceil - p.y) / (p.cz || 40); if (a <= 0) continue; }   // 07.12 a ceiling: it fades out above it
       // a frame-by-frame strip (seq-*): n frames side by side, the frame follows the particle's age
       const n = p.seq ? ((A[p.img] && A[p.img][2]) || 8) : 1, fw = im.width / n;
       const w = (p.w || 60) * p.s, h = w * im.height / fw;
@@ -144,7 +145,11 @@ window.AH = (() => {
   /* ---------- The cook: alpha-packed video through WebGL ---------- */
   const VM = window.AH_VID || { chars: {}, clips: {} };
   const VIDS = {};
-  let vidBlocked = location.protocol === 'file:' || !Object.keys(VM.clips).length;
+  // 04.12 opened as a file (file://, how Lidor opens it in Chrome) a video may not go into WebGL (the browser calls it another site's
+// picture). There the frame is unpacked in plain 2D instead: an SVG filter turns the grey alpha half into transparency, and the colour
+// half is laid into it. It may be drawn, never read back, which is all the game does with it. Online (Stake) the WebGL path runs.
+const FILE2D = location.protocol === 'file:';
+let vidBlocked = !Object.keys(VM.clips).length;
   function vidLoad(n) {
     const m = VM.clips[n]; if (vidBlocked || !m || VIDS[n]) return;
     const v = document.createElement('video');
@@ -179,6 +184,11 @@ window.AH = (() => {
   function shared() {
     if (SH !== null) return SH;
     SH = false;
+    if (FILE2D) {
+      const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'); svg.setAttribute('width', '0'); svg.setAttribute('height', '0'); svg.style.position = 'absolute';
+      svg.innerHTML = '<filter id="ahL2A" color-interpolation-filters="sRGB"><feColorMatrix type="luminanceToAlpha"/></filter>'; document.body.append(svg);
+      SH = { two: true }; return SH;
+    }
     const chars = Object.values(VM.chars); if (!chars.length) return SH;
     const W = Math.max(2, ...chars.map(c => c.w)), H = Math.max(2, ...chars.map(c => c.h));
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -202,6 +212,17 @@ window.AH = (() => {
   // unpack the video's current frame at w x h (the bottom-left corner of the shared canvas) and copy it into ctx
   function unpack(v, w, h, ctx) {
     const S = shared(); if (!S) return false;
+    if (S.two) {
+      if (!ctx) return true;
+      // 07.12 the frame is copied once and both halves come from the copy: read twice from the playing video, the alpha could come
+      // from the next frame and the colour from this one, and the moon's new star flare showed black for a moment (round 34)
+      const sn = S.snap || (S.snap = document.createElement('canvas')), sx = sn.getContext('2d');
+      if (sn.width !== w || sn.height !== h * 2) { sn.width = w; sn.height = h * 2; }
+      sx.globalCompositeOperation = 'copy'; sx.drawImage(v, 0, 0, w, h * 2, 0, 0, w, h * 2);
+      ctx.save(); ctx.globalCompositeOperation = 'copy'; ctx.filter = 'url(#ahL2A)'; ctx.drawImage(sn, 0, h, w, h, 0, 0, w, h);
+      ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-in'; ctx.drawImage(sn, 0, 0, w, h, 0, 0, w, h); ctx.restore();
+      return true;
+    }
     const gl = S.gl;
     gl.viewport(0, 0, w, h);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v);

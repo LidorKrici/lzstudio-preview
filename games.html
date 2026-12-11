@@ -47,35 +47,26 @@ window.THEIA_STING={release:release,opened:Promise.race([opened,done]),done:done
     <div class="bill-dice" data-dice></div>
     <div class="bill-stage"><div class="bill-sign"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><h1 class="bill-h">Now playing</h1></div></div>
     <div class="bill-foot">
-      <p class="bill-line"><b data-shows>12</b> titles on the bill tonight.</p>
+      <p class="bill-line"><b data-shows>17</b> titles on the bill tonight.</p>
       <div class="bill-side">
         <p>Pick a sign to open its title, or pick a kind.</p>
         <div class="bill-filter" role="group" aria-label="Filter the titles">
-          <button type="button" aria-pressed="true" data-filter="*">All <sup>12</sup></button>
-          <button type="button" aria-pressed="false" data-filter="cat:slot">Slot <sup>5</sup></button><button type="button" aria-pressed="false" data-filter="cat:burst">Burst <sup>7</sup></button>
-          <button type="button" aria-pressed="false" data-filter="rel:stake">Stake Engine <sup>11</sup></button><button type="button" aria-pressed="false" data-filter="rel:independent">Independent <sup>1</sup></button>
+          <button type="button" aria-pressed="true" data-filter="*">All <sup>17</sup></button>
+          <button type="button" aria-pressed="false" data-filter="cat:burst">Burst <sup>7</sup></button><button type="button" aria-pressed="false" data-filter="cat:slot">Slot <sup>10</sup></button>
+          <button type="button" aria-pressed="false" data-filter="rel:stake">Stake Engine <sup>16</sup></button><button type="button" aria-pressed="false" data-filter="rel:independent">Independent <sup>1</sup></button>
         </div>
       </div>
     </div>
   </section>
 
   <section class="wall" data-theme="ink">
-    <p class="wall-top"><span>On the bill</span><span class="wall-range"><b data-from>01</b><i>to</i><b data-to>06</b><i>/</i><span data-of>12</span></span></p>
+    <p class="wall-top"><span>On the bill</span><span class="wall-range"><b data-from>01</b><i>to</i><b data-to>06</b><i>/</i><span data-of>17</span></span></p>
     <ol class="wall-grid">
-      <li class="show" data-cat="slot" data-rel="stake" style="--c:#f2a33a">
-        <a class="show-link" href="work/rock-chompers.html">
-          <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/rock-chompers/cover.jpg" alt="" decoding="async"></div></div>
-          <div class="show-words">
-            <div class="show-id"><h2 class="show-name">Rock Chompers</h2><p class="show-meta"><b data-no>01</b><span>Slot</span><span>Stake Engine</span></p></div>
-            <p class="show-fig"><b>10,000x</b><span>Max win</span></p>
-          </div>
-        </a>
-      </li>
       <li class="show" data-cat="burst" data-rel="stake" style="--c:#c8372d">
         <a class="show-link" href="work/sumi-koi.html">
           <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/sumi-koi/cover.jpg" alt="" decoding="async"></div></div>
           <div class="show-words">
-            <div class="show-id"><h2 class="show-name">Sumi Koi</h2><p class="show-meta"><b data-no>02</b><span>Burst</span><span>Stake Engine</span></p></div>
+            <div class="show-id"><h2 class="show-name">Sumi Koi</h2><p class="show-meta"><b data-no>01</b><span>Burst</span><span>Stake Engine</span></p></div>
             <p class="show-fig"><b>5,000x</b><span>Max win</span></p>
           </div>
         </a>
@@ -84,7 +75,7 @@ window.THEIA_STING={release:release,opened:Promise.race([opened,done]),done:done
         <a class="show-link" href="work/retrograde.html">
           <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/retrograde/cover.jpg" alt="" decoding="async"></div></div>
           <div class="show-words">
-            <div class="show-id"><h2 class="show-name">Retrograde</h2><p class="show-meta"><b data-no>03</b><span>Slot</span><span>Stake Engine</span></p></div>
+            <div class="show-id"><h2 class="show-name">Retrograde</h2><p class="show-meta"><b data-no>02</b><span>Slot</span><span>Stake Engine</span></p></div>
             <p class="show-fig"><b>10,000x</b><span>Max win</span></p>
           </div>
         </a>
@@ -93,16 +84,25 @@ window.THEIA_STING={release:release,opened:Promise.race([opened,done]),done:done
         <a class="show-link" href="work/anvil-heart.html">
           <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/anvil-heart/cover.jpg" alt="" decoding="async"></div></div>
           <div class="show-words">
-            <div class="show-id"><h2 class="show-name">Anvil Heart</h2><p class="show-meta"><b data-no>04</b><span>Slot</span><span>Stake Engine</span></p></div>
+            <div class="show-id"><h2 class="show-name">Anvil Heart</h2><p class="show-meta"><b data-no>03</b><span>Slot</span><span>Stake Engine</span></p></div>
             <p class="show-fig"><b>25,000x</b><span>Max win</span></p>
           </div>
         </a>
       </li>
-      <li class="show" data-cat="burst" data-rel="stake" style="--c:#e8452c">
-        <a class="show-link" href="work/slingbug.html">
-          <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/slingbug/cover.jpg" alt="" decoding="async"></div></div>
+      <li class="show" data-cat="slot" data-rel="stake" style="--c:#f2a33a">
+        <a class="show-link" href="work/scrap-chompers.html">
+          <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/scrap-chompers/cover.jpg" alt="" decoding="async"></div></div>
           <div class="show-words">
-            <div class="show-id"><h2 class="show-name">Slingbug</h2><p class="show-meta"><b data-no>05</b><span>Burst</span><span>Stake Engine</span></p></div>
+            <div class="show-id"><h2 class="show-name">Scrap Chompers</h2><p class="show-meta"><b data-no>04</b><span>Slot</span><span>Stake Engine</span></p></div>
+            <p class="show-fig"><b>10,000x</b><span>Max win</span></p>
+          </div>
+        </a>
+      </li>
+      <li class="show" data-cat="burst" data-rel="stake" style="--c:#e9b949">
+        <a class="show-link" href="work/last-step.html">
+          <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/last-step/cover.jpg" alt="" decoding="async"></div></div>
+          <div class="show-words">
+            <div class="show-id"><h2 class="show-name">Last Step</h2><p class="show-meta"><b data-no>05</b><span>Burst</span><span>Stake Engine</span></p></div>
             <p class="show-fig"><b>10,000x</b><span>Max win</span></p>
           </div>
         </a>
@@ -119,22 +119,13 @@ window.THEIA_STING={release:release,opened:Promise.race([opened,done]),done:done
     </ol>
   </section>
   <section class="wall" data-theme="paper">
-    <p class="wall-top"><span>On the bill</span><span class="wall-range"><b data-from>07</b><i>to</i><b data-to>12</b><i>/</i><span data-of>12</span></span></p>
+    <p class="wall-top"><span>On the bill</span><span class="wall-range"><b data-from>07</b><i>to</i><b data-to>12</b><i>/</i><span data-of>17</span></span></p>
     <ol class="wall-grid">
-      <li class="show" data-cat="burst" data-rel="stake" style="--c:#e9b949">
-        <a class="show-link" href="work/last-step.html">
-          <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/last-step/cover.jpg" alt="" loading="lazy" decoding="async"></div></div>
-          <div class="show-words">
-            <div class="show-id"><h2 class="show-name">Last Step</h2><p class="show-meta"><b data-no>07</b><span>Burst</span><span>Stake Engine</span></p></div>
-            <p class="show-fig"><b>10,000x</b><span>Max win</span></p>
-          </div>
-        </a>
-      </li>
       <li class="show" data-cat="burst" data-rel="independent" style="--c:#e3a23c">
         <a class="show-link" href="work/long-shot.html">
           <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/long-shot/cover.jpg" alt="" loading="lazy" decoding="async"></div></div>
           <div class="show-words">
-            <div class="show-id"><h2 class="show-name">Long Shot</h2><p class="show-meta"><b data-no>08</b><span>Burst</span><span>Independent</span></p></div>
+            <div class="show-id"><h2 class="show-name">Long Shot</h2><p class="show-meta"><b data-no>07</b><span>Burst</span><span>Independent</span></p></div>
             <p class="show-fig"><b>10,000x</b><span>Max win</span></p>
           </div>
         </a>
@@ -143,7 +134,7 @@ window.THEIA_STING={release:release,opened:Promise.race([opened,done]),done:done
         <a class="show-link" href="work/hodl.html">
           <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/hodl/cover.jpg" alt="" loading="lazy" decoding="async"></div></div>
           <div class="show-words">
-            <div class="show-id"><h2 class="show-name">HODL</h2><p class="show-meta"><b data-no>09</b><span>Slot</span><span>Stake Engine</span></p></div>
+            <div class="show-id"><h2 class="show-name">HODL</h2><p class="show-meta"><b data-no>08</b><span>Slot</span><span>Stake Engine</span></p></div>
             <p class="show-fig"><b>10,000x</b><span>Max win</span></p>
           </div>
         </a>
@@ -152,7 +143,7 @@ window.THEIA_STING={release:release,opened:Promise.race([opened,done]),done:done
         <a class="show-link" href="work/beat-drop.html">
           <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/beat-drop/cover.jpg" alt="" loading="lazy" decoding="async"></div></div>
           <div class="show-words">
-            <div class="show-id"><h2 class="show-name">Beat Drop</h2><p class="show-meta"><b data-no>10</b><span>Slot</span><span>Stake Engine</span></p></div>
+            <div class="show-id"><h2 class="show-name">Beat Drop</h2><p class="show-meta"><b data-no>09</b><span>Slot</span><span>Stake Engine</span></p></div>
             <p class="show-fig"><b>8,080x</b><span>Max win</span></p>
           </div>
         </a>
@@ -161,7 +152,16 @@ window.THEIA_STING={release:release,opened:Promise.race([opened,done]),done:done
         <a class="show-link" href="work/gacha-grab.html">
           <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/gacha-grab/cover.jpg" alt="" loading="lazy" decoding="async"></div></div>
           <div class="show-words">
-            <div class="show-id"><h2 class="show-name">Gacha Grab</h2><p class="show-meta"><b data-no>11</b><span>Burst</span><span>Stake Engine</span></p></div>
+            <div class="show-id"><h2 class="show-name">Gacha Grab</h2><p class="show-meta"><b data-no>10</b><span>Burst</span><span>Stake Engine</span></p></div>
+            <p class="show-fig"><b>10,000x</b><span>Max win</span></p>
+          </div>
+        </a>
+      </li>
+      <li class="show" data-cat="burst" data-rel="stake" style="--c:#e8452c">
+        <a class="show-link" href="work/slingbug.html">
+          <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/slingbug/cover.jpg" alt="" loading="lazy" decoding="async"></div></div>
+          <div class="show-words">
+            <div class="show-id"><h2 class="show-name">Slingbug</h2><p class="show-meta"><b data-no>11</b><span>Burst</span><span>Stake Engine</span></p></div>
             <p class="show-fig"><b>10,000x</b><span>Max win</span></p>
           </div>
         </a>
@@ -172,6 +172,56 @@ window.THEIA_STING={release:release,opened:Promise.race([opened,done]),done:done
           <div class="show-words">
             <div class="show-id"><h2 class="show-name">Glowcap</h2><p class="show-meta"><b data-no>12</b><span>Burst</span><span>Stake Engine</span></p></div>
             <p class="show-fig"><b>10,000x</b><span>Max win</span></p>
+          </div>
+        </a>
+      </li>
+    </ol>
+  </section>
+  <section class="wall" data-theme="ink">
+    <p class="wall-top"><span>On the bill</span><span class="wall-range"><b data-from>13</b><i>to</i><b data-to>17</b><i>/</i><span data-of>17</span></span></p>
+    <ol class="wall-grid">
+      <li class="show" data-cat="slot" data-rel="stake" style="--c:#b45cf0">
+        <a class="show-link" href="work/lazy-haze.html">
+          <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/lazy-haze/cover.jpg" alt="" loading="lazy" decoding="async"></div></div>
+          <div class="show-words">
+            <div class="show-id"><h2 class="show-name">Lazy Haze</h2><p class="show-meta"><b data-no>13</b><span>Slot</span><span>Stake Engine</span></p></div>
+            <p class="show-fig"><b>25,000x</b><span>Max win</span></p>
+          </div>
+        </a>
+      </li>
+      <li class="show" data-cat="slot" data-rel="stake" style="--c:#ffc21a">
+        <a class="show-link" href="work/cheddar-cab.html">
+          <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/cheddar-cab/cover.jpg" alt="" loading="lazy" decoding="async"></div></div>
+          <div class="show-words">
+            <div class="show-id"><h2 class="show-name">Cheddar Cab</h2><p class="show-meta"><b data-no>14</b><span>Slot</span><span>Stake Engine</span></p></div>
+            <p class="show-fig"><b>15,000x</b><span>Max win</span></p>
+          </div>
+        </a>
+      </li>
+      <li class="show" data-cat="slot" data-rel="stake" style="--c:#e8b23a">
+        <a class="show-link" href="work/six-for-gold.html">
+          <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/six-for-gold/cover.jpg" alt="" loading="lazy" decoding="async"></div></div>
+          <div class="show-words">
+            <div class="show-id"><h2 class="show-name">Six for Gold</h2><p class="show-meta"><b data-no>15</b><span>Slot</span><span>Stake Engine</span></p></div>
+            <p class="show-fig"><b>10,000x</b><span>Max win</span></p>
+          </div>
+        </a>
+      </li>
+      <li class="show" data-cat="slot" data-rel="stake" style="--c:#4cc35a">
+        <a class="show-link" href="work/tonic-boom.html">
+          <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/tonic-boom/cover.jpg" alt="" loading="lazy" decoding="async"></div></div>
+          <div class="show-words">
+            <div class="show-id"><h2 class="show-name">Tonic Boom</h2><p class="show-meta"><b data-no>16</b><span>Slot</span><span>Stake Engine</span></p></div>
+            <p class="show-fig"><b>20,000x</b><span>Max win</span></p>
+          </div>
+        </a>
+      </li>
+      <li class="show" data-cat="slot" data-rel="stake" style="--c:#1fb5a8">
+        <a class="show-link" href="work/treble-trouble.html">
+          <div class="show-frame"><svg class="bulbs" data-bulbs aria-hidden="true" focusable="false"></svg><div class="show-art"><img src="work/media/treble-trouble/cover.jpg" alt="" loading="lazy" decoding="async"></div></div>
+          <div class="show-words">
+            <div class="show-id"><h2 class="show-name">Treble Trouble</h2><p class="show-meta"><b data-no>17</b><span>Slot</span><span>Stake Engine</span></p></div>
+            <p class="show-fig"><b>18,000x</b><span>Max win</span></p>
           </div>
         </a>
       </li>

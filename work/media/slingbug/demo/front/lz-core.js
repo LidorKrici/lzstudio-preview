@@ -49,6 +49,18 @@
   // QA only: ?lzspeed=N shortens every wait. Ignored anywhere but local files and test hosts.
   const HACK = isTestHost ? Math.max(1, Number(qp('lzspeed')) || 1) : 1;
 
+  /* ---------- THEIA studio sting ("The Gaze", approved by Lidor 2026-12-05) ----------
+   * theia-sting.js sits next to this file (build.mjs copies it). It starts loading now, and boot() plays it over the
+   * loading screen while the game loads underneath. A game without the file simply starts without the sting.
+   * Skipped with ?lzspeed>1 (QA), ?lzsting=0, reduced motion and automated browsers; ?lzsting=1 forces it. */
+  const STING = HACK > 1 && qp('lzsting') !== '1' ? null : new Promise(res => {
+    const me = document.currentScript, s = document.createElement('script');
+    s.src = me && me.src ? new URL('theia-sting.js', me.src).href : 'theia-sting.js';
+    s.onload = () => res(window.TheiaSting || null); s.onerror = () => res(null);
+    setTimeout(() => res(null), 4000);
+    (document.head || document.documentElement).append(s);
+  });
+
   /* ---------- Currency display (Engine table) ---------- */
   const CUR = {
     USD: ['$', 2], CAD: ['CA$', 2], JPY: ['¥', 0], EUR: ['€', 2], RUB: ['₽', 2], CNY: ['CN¥', 2], PHP: ['₱', 2], INR: ['₹', 2],
@@ -253,7 +265,7 @@
           h('p', { class: 'lz-intro-err', id: 'lzIntroErr', hidden: true }),
           h('button', { class: 'lz-intro-play', id: 'lzIntroPlay', type: 'button', disabled: true, text: 'Loading' }),
           h('p', { class: 'lz-intro-fine', id: 'lzIntroFine', text: 'Best with sound on' })),
-        h('div', { class: 'lz-studio', 'aria-hidden': 'true', html: '<b>LZ</b> STUDIO' })),
+        h('div', { class: 'lz-studio', 'aria-hidden': 'true', html: '<b>THEIA</b> STUDIO'})),
       h('div', { class: 'lz-app', id: 'lzApp', 'data-layout': G.layout || 'side', 'data-game': G.id },
         h('header', { class: 'lz-top' },
           h('div', { class: 'lz-brand', html: G.logo || '' }),
@@ -758,6 +770,13 @@
     G.modes = G.modes.map(m => ({ kind: 'base', cost: 1, ...m, name: m.name.toLowerCase() }));
     document.title = G.title;
     buildShell();
+    let loaded; const stingHold = new Promise(r => { loaded = r; });   // the eye opens once the game has loaded
+    if (STING) {
+      // an opaque cover until the sting file has loaded, so the loading screen never flashes first
+      const cover = h('div', { 'aria-hidden': 'true', style: 'position:fixed;inset:0;z-index:2147483000;background:#09090b' });
+      document.body.append(cover);
+      STING.then(st => { if (st) st.play({ under: $('lzIntro'), hold: stingHold }); cover.remove(); });
+    }
     bind();
     const firstBase = G.modes.find(m => m.kind !== 'feature');
     setBaseMode(firstBase.name, true);
@@ -770,6 +789,7 @@
     if (G.onMode) G.onMode(S.baseMode);
     $('lzApp').inert = true;
     const [, err] = await Promise.all([preload(), connect().then(() => null, e => e)]);
+    loaded();
     $('lzIntroBar').style.transform = 'scaleX(1)';
     if (err) {
       fatal(P.replay ? 'This replay could not be loaded.' : errText(err.code === 'NETWORK' || err.status === 0 ? { code: 'NETWORK' } : err));

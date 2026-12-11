@@ -103,15 +103,15 @@
       if (retext && t.val) { t.label_.str = tileTxt(t.val); t.label_.setColor(t.label_.col); }
     });
   }
-  // Text: our Pixi bundle has no Text class, so numbers are drawn in Limelight on a canvas (2x) and cached.
+  // Text: our Pixi bundle has no Text class, so numbers are drawn in Cinzel on a canvas (2x) and cached.
   const textCache = new Map();
   function textTex(str, color, px) {
     const key = str + '|' + color + '|' + px;
     if (textCache.has(key)) return textCache.get(key);
     const c = document.createElement('canvas'), g = c.getContext('2d'), f = px * 2;
-    g.font = f + 'px Limelight'; const w = Math.ceil(g.measureText(str).width) + f * 0.6;
+    g.font = f + 'px Cinzel'; const w = Math.ceil(g.measureText(str).width) + f * 0.6;
     c.width = Math.max(4, w); c.height = Math.ceil(f * 1.5);
-    g.font = f + 'px Limelight'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    g.font = f + 'px Cinzel'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     g.lineWidth = f * 0.2; g.strokeStyle = '#1b130a'; g.strokeText(str, c.width / 2, c.height / 2);
     g.fillStyle = color; g.fillText(str, c.width / 2, c.height / 2);
     const t = PIXI.Texture.from(c); textCache.set(key, t); return t;
@@ -521,12 +521,13 @@
   let camState = { x: W / 2, y: H / 2, z: 1 };
   let VW = W, VH = H;                              // the visible part of the scene (smaller than W on a portrait phone)
   const narrow = () => VW < W * 0.8;
+  const Z = z => narrow() ? z * 1.22 : z;           // a round's zoom: a phone 22% closer than the first cut (v10)
   // the resting view: the whole scene when it fits; otherwise aligned to the start of the bridge, so the explorer is always in it
 const homeCam = () => {
-    // the board is a window now, smaller than the screen: rest a little closer, on the bridge from the cliff to the idol
-    if (VW >= W * 0.98) return { x: W / 2, y: H / 2, z: 1 };
-    const z = narrow() ? 1.3 : 1;
-    return { x: HOST_X - 90 + VW / 2 / z, y: narrow() ? TOP - 70 : H / 2, z };
+    // close all the time (2026-12-02, the user on v10: "it still only zooms in when a round starts, I want everything
+    // closer"): at rest the camera stands exactly where a round starts, at the round's zoom, so it never zooms in or out
+    // on the bridge - it only follows the monkey (the idol's moment is the one push closer)
+    return { x: START_X + lead(), y: TOP - 110, z: Z(1.32) };
   };
   const lead = () => Math.min(260, VW * 0.2);
   const vlead = () => Math.min(360, VW * 0.22);      // in the Vault: how far ahead of the monkey (a phone shows only ~450 px)      // how far ahead of the explorer the camera looks
@@ -551,9 +552,12 @@ const homeCam = () => {
       bgMid.x = W / 2 + (cx - W / 2) * 0.22; bgMid.y = H / 2 + (cy - H / 2) * 0.22;   // the pillars move a little slower than the bridge
     }
   }
+  // closer on the monkey (2026-12-02, the user: "zoom in a little on the monkey, the amounts are hard to see"; on v9
+  // "it does not look like the camera is closer"): during a round every screen follows him the whole way, a wide one
+  // too (it used to move only 10%, then 35%, of the way and zoom a fraction), at the round's full zoom (1.32, 1.42 deep
+  // on the bridge, 1.6 at the idol). At rest a wide screen still shows the whole temple
   function camTo(x, y, z, ms) {
-    if (!narrow() && !inVault) { const h = homeCam(); x = h.x + (x - h.x) * 0.1; y = h.y + (y - h.y) * 0.1; z = h.z + (z - 1) * 0.12; }
-    if (api.reduced) z = 1; return tween(camState, { x, y, z }, ms, 'inOutSine');
+    if (api.reduced) z = camState.z; return tween(camState, { x, y, z }, ms, 'inOutSine');   // reduced motion: it pans, never zooms
   }
 
   /* ---------------- the frame loop ---------------- */
@@ -640,7 +644,9 @@ const homeCam = () => {
    * line it rises fast, so every tile moves it. Close to the next line it pulses; crossing a line flashes it, lights the
    * notch and rings a chime. The fuller it is, the more the camera leans in and the darker the stage's edges get. A fall
    * drains it. Before each hop past the flag the tile trembles and a heartbeat sounds (suspense), longer the further he is. */
-  const M_AT = [10, 25, 50, 100, 250], M_NOTCH = [0.219, 0.404, 0.581, 0.758, 0.925];
+  // the notches as a share of the channel, measured on ui-gauge-h (2026-11-29: the gauge lies under the plaque)
+  const M_AT = [10, 25, 50, 100, 250], M_NOTCH = [0.209, 0.393, 0.575, 0.758, 0.942];
+  const G_LEFT = 10.885, G_W = 78.23;              // the channel in the picture, % of its width (tools/gauge-nomask.mjs)
   function meterLevel(r) {
     if (r <= 0) return 0;
     if (r < 1) return 0.02;
@@ -671,7 +677,7 @@ const homeCam = () => {
     if (!ui.meter) return;
     meter.v += (meter.to - meter.v) * Math.min(1, s * (meter.to < meter.v ? 2.5 : 5));
     meter.k += (meter.v - meter.k) * Math.min(1, s * 1.5);
-    if (Math.abs(meter.v - meter.shown) > 0.0008) { meter.shown = meter.v; ui.meterFill.style.height = (meter.v * 67.1).toFixed(2) + '%'; }
+    if (Math.abs(meter.v - meter.shown) > 0.0008) { meter.shown = meter.v; ui.meterFill.style.width = (meter.v * G_W).toFixed(2) + '%'; }
     const next = M_NOTCH.find(n => n > meter.v + 0.002), prev = [0, ...M_NOTCH].filter(n => n <= meter.v + 0.002).pop();
     const near = !!next && meter.v > 0.02 && meter.v > prev + (next - prev) * 0.55;
     if (near !== meter.near) { meter.near = near; ui.meter.classList.toggle('near', near); }
@@ -697,7 +703,8 @@ const homeCam = () => {
    * past him; at every ledge of treasure (fall-ledge) he swings to it, grabs it, coins burst, the plaque and the tension
    * gauge climb; the deeper, the faster. When his hand slips he drops into the glowing river at the bottom, with all of it.
    * The ledges are spread over the whole chasm, so every fall ends at the river, however many ledges it has. */
-  let deep = null, deepFg = null, fallSp = null, fallVC = null, fallOn = false;   // deep scrolls (chasm, ledges); deepFg holds him still on screen
+  let deep = null, deepFg = null, fallSp = null, fallVC = null, fallOn = false;
+  let grabSp = null, grabVC = null, grabOn = false, fallSway = 0;   // the catch on the vine (2026-11-29)   // deep scrolls (chasm, ledges); deepFg holds him still on screen
   async function fallTex() {
     for (const k of ['fall-chasm', 'fall-ledge']) if (!tex[k] && ART[k]) tex[k] = await loadTex(k);
     return tex['fall-chasm'] && tex['fall-ledge'];
@@ -706,10 +713,15 @@ const homeCam = () => {
     if (!fallOn || !fallSp) return;
     const v = VIDS['monkey-fall'];
     if (fallVC && v && !v.failed && v.readyState >= 2) { if (v.paused) v.play().catch(() => {}); v.playbackRate = Math.max(0.5, Math.min(4, 1 / speedFn())); fallVC.draw(v); fallSp.texture = fallVC.tex; }
+    // falling: he rocks a little, as a body in the wind does (fallSway 0 while he hangs or lands)
+    if (fallSp.visible) fallSp.rotation = Math.sin(performance.now() / 190) * 0.09 * fallSway + (fallSp.spin || 0);
+    const g = VIDS['monkey-grab'];
+    if (grabOn && grabSp && grabVC && g && !g.failed && g.readyState >= 2) { g.playbackRate = Math.max(0.5, Math.min(4, 1.15 / speedFn())); grabVC.draw(g); grabSp.texture = grabVC.tex; }
   }
-  async function blessedFall(evs, ctx, from, gazeX = 1) {
+  async function blessedFall(evs, ctx, from, gazeX = 1, bought = false) {
+    { const r = await filmFall(evs, ctx, from, gazeX, bought); if (r !== null) return r; }   // the film; the drawn chasm below only if the film cannot play
     const K = evs.filter(e => e.type === 'ledge').length, sp = speedFn();
-    vidLoad('monkey-fall');
+    vidLoad('monkey-fall'); vidLoad('monkey-grab');
     const art = fallTex();
     // the blessing: a gold wipe, the idol's eyes, the title
     retrigger(ui.wipe, 'go'); SND.emit('fallStart'); torchFlare = 1;
@@ -719,13 +731,13 @@ const homeCam = () => {
     deep.removeChildren(); deepFg.removeChildren(); deep.visible = deepFg.visible = true; deep.alpha = deepFg.alpha = 1; deepScroll.y = 0;
     const ch = ready ? new PIXI.Sprite(tex['fall-chasm']) : new PIXI.Sprite(tex['bg-vault']);
     const cs = Math.max(VW / ch.texture.width, VH * 1.6 / ch.texture.height); ch.scale.set(cs); ch.x = (VW - ch.texture.width * cs) / 2; deep.addChild(ch);
-    const span = Math.max(0, ch.texture.height * cs - VH), grabY = VH * 0.58;
+    const span = Math.max(0, ch.texture.height * cs - VH), grabY = VH * 0.58, hookAt = VH * 0.2;
     // the ledges down the chasm, left and right in turn (ledge j at the scroll stop j / (K + 1))
     const ledges = [];
     for (let j = 1; j <= K; j++) {
       const l = new PIXI.Sprite(ready ? tex['fall-ledge'] : tex.coin); l.anchor.set(0.5, 0.35);
       const lw = Math.min(VW * 0.3, 260); l.scale.set(lw / l.texture.width); if (j % 2 === 0) l.scale.x *= -1;
-      l.x = j % 2 ? VW * 0.27 : VW * 0.73; l.y = span * j / (K + 1) + grabY; deep.addChild(l); ledges.push(l);
+      l.x = j % 2 ? VW * 0.27 : VW * 0.73; l.y = span * j / (K + 1) + hookAt - l.height * 0.2; deep.addChild(l); ledges.push(l);
     }
     const C = window.LS_VID && window.LS_VID.chars.monkeyfall;
     if (!fallVC && C) fallVC = vidCanvas('monkeyfall');
@@ -734,29 +746,62 @@ const homeCam = () => {
     const figH = VH * 0.3, fs = C ? figH / C.fig : figH / fsp.texture.height; fsp.scale.set(fs);
     fsp.x = VW / 2; fsp.y = -VH * 0.2; deepFg.addChild(fsp);
     const v = VIDS['monkey-fall']; if (v && !v.failed) { v.loop = true; try { v.currentTime = 0; } catch (e) {} v.play().catch(() => {}); }
+    const GC = window.LS_VID && window.LS_VID.chars.monkeygrab, GM = window.LS_VID && window.LS_VID.clips['monkey-grab'];
+    if (!grabVC && GC) grabVC = vidCanvas('monkeygrab');
+    grabSp = null; grabOn = false; fallSway = 0; fsp.spin = 0;
+    if (grabVC && GC && GM && GM.hook) {
+      grabSp = new PIXI.Sprite(grabVC.tex); grabSp.anchor.set(GM.hook[0] / GC.w, GM.hook[1] / GC.h); grabSp.scale.set((C ? fs : figH / 560) * 700 / GC.fig);   // the vine clip is drawn at FIG 560 for the vine and him together: x700/560 makes him as big as in the fall clip
+      grabSp.visible = false; deep.addChildAt(grabSp, 1);
+    }
+    // where his body is on the vine, from the hook (frame px x sprite scale): the fall clip takes over from there
+    const bodyOff = grabSp ? { x: (GC.ax - GM.hook[0]) * grabSp.scale.x, y: (GC.ay - 257 * GC.fig / 700 - GM.hook[1]) * grabSp.scale.y } : null;
     fallOn = true; appEl.classList.add('ls-in-fall');
     await vaultCard(from === 0 && gazeX > 1 ? 'THE BLESSED FALL ×' + gazeX : 'THE BLESSED FALL', gazeX > 1 ? "THE IDOL'S GAZE: EVERY LEDGE ×" + gazeX : 'THE IDOL BLESSES HIS FALL · EVERY LEDGE HOLDS TREASURE', 1300);
     // he drops in from the top
-    { const o = { t: 0 }; await tween(o, { t: 1 }, 520, 'outQuad', k => { fsp.y = -VH * 0.2 + (grabY - VH * 0.12 + VH * 0.2) * k; }); }
+    { const o = { t: 0 }; await tween(o, { t: 1 }, 640, 'outCubic', k => { fsp.y = -VH * 0.2 + (grabY - VH * 0.12 + VH * 0.2) * k; fsp.spin = -Math.PI * 2 * (1 - k); const st = 1 + 0.18 * (1 - k); fsp.scale.set(fs / st, fs * st); }); }
+    fsp.spin = 0; fsp.scale.set(fs); fallSway = 1;
     let win = from, k = 0;
     for (const e of evs) {
       if (e.type === 'ledge') {
         k = e.k; const l = ledges[k - 1];
         const target = span * k / (K + 1);
-        const ms = Math.max(360, 760 - k * 26);
+        const ms = Math.max(420, 820 - k * 26);
         SND.emit('fallWind');
-        await Promise.all([tween(deepScroll, { y: target }, ms, 'inOutSine'), tween(fsp, { x: VW / 2 + (l.x - VW / 2) * 0.15 }, ms * 0.6, 'inOutSine')]);
-        // he swings to the ledge and grabs it
-        await tween(fsp, { x: l.x + (l.x < VW / 2 ? 30 : -30), y: grabY - VH * 0.08 }, 200, 'outQuad');
+        const canGrab = grabSp && vidOK('monkey-grab');
+        // the vine hangs from the ledge's inner end; he falls faster and faster and steers to it (the catch is sudden)
+        const hx = l.x + (l.x < VW / 2 ? 1 : -1) * Math.abs(l.width) * 0.22, hy = l.y + l.height * 0.2;
+        if (canGrab) {
+          const tx = hx + bodyOff.x, ty = hookAt + bodyOff.y;
+          await Promise.all([tween(deepScroll, { y: target }, ms, 'inQuad'), tween(fsp, { x: tx, y: ty }, ms, 'inOutSine')]);
+          // the catch: the fall clip gives way to the vine clip (from its first frame), the vine stretches, the ledge dips
+          const g = VIDS['monkey-grab']; try { g.currentTime = 0; } catch (e2) {} g.play().catch(() => {});
+          grabVC.draw(g); grabSp.texture = grabVC.tex;
+          grabSp.x = hx; grabSp.y = hy; grabSp.visible = true; grabOn = true; fsp.visible = false; fallSway = 0;
+          { const sy = grabSp.scale.y; grabSp.scale.y = sy * 1.08; tween(grabSp.scale, { y: sy }, 340, 'outBack'); }
+          { const ly = l.y; l.y = ly + 12; tween(l, { y: ly }, 300, 'outBack'); }
+        } else {
+          await Promise.all([tween(deepScroll, { y: target }, ms, 'inOutSine'), tween(fsp, { x: VW / 2 + (l.x - VW / 2) * 0.15 }, ms * 0.6, 'inOutSine')]);
+          await tween(fsp, { x: l.x + (l.x < VW / 2 ? 30 : -30), y: grabY - VH * 0.08 }, 200, 'outQuad');
+        }
         win = e.win; setMeter(win); plaqueWin(win, 'LEDGE ' + k); SND.emit('ledge', Math.min(10, k)); shake(0.25 + Math.min(0.4, k * 0.03));
         { const q = stagePt(deep, l.x, l.y - 20); coinBurst(q.x, q.y, 10 + k * 2, { up: 1.1, spread: 1.4 }); glints(q.x, q.y, 6 + k, U() * 5); }
         stopTweens(l.scale); const lx = l.scale.x, ly = l.scale.y; l.scale.set(lx * 1.15, ly * 1.15); tween(l.scale, { x: lx, y: ly }, 260, 'outBack');
         l.tint = 0xFFF2C4; floatMoney(l.x, l.y - 40, ctx.money(ctx.units(e.v)));
-        await wait(Math.max(160, 320 - k * 8));
-        await tween(fsp, { x: VW / 2, y: grabY - VH * 0.12 }, 200, 'inQuad');
+        if (grabOn) {
+          await wait(Math.max(520, 1150 - k * 45));
+          // he lets go: the fall clip takes over where his body is, with a little hop up off the vine
+          const bx = grabSp.x + bodyOff.x, by = grabSp.y - deepScroll.y + bodyOff.y;
+          grabOn = false; grabSp.visible = false; { const g = VIDS['monkey-grab']; if (g) g.pause(); }
+          fsp.x = bx; fsp.y = by; fsp.visible = true; fallSway = 1;
+          await tween(fsp, { y: by - VH * 0.05 }, 170, 'outQuad');
+          await tween(fsp, { x: VW / 2 + (bx - VW / 2) * 0.4, y: grabY - VH * 0.12 }, 260, 'inQuad');
+        } else {
+          await wait(Math.max(160, 320 - k * 8));
+          await tween(fsp, { x: VW / 2, y: grabY - VH * 0.12 }, 200, 'inQuad');
+        }
       } else if (e.type === 'river') {
         win = e.win;
-        await tween(deepScroll, { y: span }, 700, 'inQuad');
+        await tween(deepScroll, { y: span }, 700, 'inQuad'); fallSway = 0.4;
         await tween(fsp, { y: VH * 0.86 }, 360, 'inQuad');
         SND.emit('river'); shake(0.55);
         { const q = stagePt(deepFg, fsp.x, VH * 0.86); coinBurst(q.x, q.y, 26, { up: 1.5, spread: 1.6 }); glints(q.x, q.y, 18, U() * 8); }
@@ -765,7 +810,7 @@ const homeCam = () => {
       }
     }
     // back on the bridge: the scene fades, he stands at the start again
-    fallOn = false; appEl.classList.remove('ls-in-fall'); { const v2 = VIDS['monkey-fall']; if (v2) v2.pause(); }
+    fallOn = false; grabOn = false; fallSway = 0; appEl.classList.remove('ls-in-fall'); { const g = VIDS['monkey-grab']; if (g) g.pause(); } { const v2 = VIDS['monkey-fall']; if (v2) v2.pause(); }
     await Promise.all([tween(deep, { alpha: 0 }, 380, 'lin'), tween(deepFg, { alpha: 0 }, 380, 'lin')]); deep.visible = deepFg.visible = false; deep.removeChildren(); deepFg.removeChildren(); fallSp = null; deepScroll.y = 0;
     monkey.alpha = 1; monkey.x = START_X; monkey.y = standY(); rig.play('idle', { loop: true, mix: 0.2 }); if (flipM) flipM.release();
     return win;
@@ -777,6 +822,137 @@ const homeCam = () => {
     if (!deep) return;
     const t = new PIXI.Sprite(paintTex(str, 64) || textTex(str, '#FFE7A0', 30)); t.anchor.set(0.5); t.scale.set(0.55); t.x = x; t.y = y; deep.addChild(t);
     const o = { t: 0 }; tween(o, { t: 1 }, 900, 'outQuad', k => { t.y = y - 70 * k; t.alpha = 1 - Math.max(0, k - 0.6) * 2.5; }).then(() => { if (!t.destroyed) t.destroy(); });
+  }
+
+  /* ---------------- the blessed fall as a film (2026-11-29) ----------------
+   * The user: the fall made of cut-out pieces moved in code looked "shocking"; chose "a film, and you watch it".
+   * Three clips of one 3D animated scene (art/film, MiniMax H3 Max). Each starts and ends on the same key frame (him
+   * falling in the middle of the chasm), so they follow each other without a jump: the tile shatters and the camera dives
+   * after him (enter), he catches a ledge of treasure and scoops the gold (grab), he falls (loop, seamless). Full screen,
+   * under the HUD: the plaque, the gauge, the cards and the coins stay on top. The first ledges are each a whole catch;
+   * deeper ones flash past in the falling loop, faster and faster, the gold bursting off the walls. */
+  const FILM = {
+    enter: { src: 'video/film-enter.mp4', from: 0.05, to: 3.7 },               // the files are cut: enter 0.2-4.0 s of the AI clip,
+    grab: { src: 'video/film-grab.mp4', from: 0.05, hit: 2.35, to: 3.75 },     // grab 0.4-4.2 s (tools/build-film.mjs)
+    loop: { src: 'video/film-loop.mp4' },
+  };
+  // two copies of each clip (2026-11-29, the user: the small copy looked bad): -hd at the clip's own size, fetched in the
+  // background after the first round (filmPreload, from loadRest), and the small one, fetched only by a fall that comes
+  // before the -hd copies are ready (a fall in the very first round: the first-load budget)
+  let film = null, filmLo = null, filmHD = null, filmBroken = false;
+  function filmMake(hd) {
+    const host = ui.plaque && ui.plaque.parentNode; if (!host) return null;
+    const wrap = document.createElement('div'); wrap.className = 'ls-film-w'; host.insertBefore(wrap, host.firstChild);
+    // box: the whole screen, or on a big screen the framed window (.win, filmFall); frame: the painted frame, fetched only then
+    const box = document.createElement('div'); box.className = 'ls-film-box'; wrap.append(box);
+    const mk = k => { const v = document.createElement('video'); v.muted = true; v.defaultMuted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto'; v.className = 'ls-film'; v.src = hd ? FILM[k].src.replace('.mp4', '-hd.mp4') : FILM[k].src; box.append(v); v.load(); return v; };
+    const f = { wrap, box, enter: mk('enter') }; f.grab = mk('grab'); f.loop = mk('loop'); f.loop.loop = true;
+    f.frame = document.createElement('img'); f.frame.className = 'ls-film-frame'; f.frame.alt = ''; box.append(f.frame);
+    return f;
+  }
+  function filmPreload() { if (!filmHD && !filmBroken) filmHD = filmMake(true); }
+  function filmEls() {
+    if (filmHD && ['enter', 'grab', 'loop'].every(k => filmHD[k].readyState >= 3)) return filmHD;
+    if (!filmLo) filmLo = filmMake(false);
+    return filmLo;
+  }
+  const filmReady = (v, ms) => new Promise(res => {
+    if (v.readyState >= 3) return res(true);
+    const t = setTimeout(() => res(v.readyState >= 2), ms);
+    v.addEventListener('canplay', () => { clearTimeout(t); res(true); }, { once: true });
+    v.addEventListener('error', () => { clearTimeout(t); res(false); }, { once: true });
+  });
+  const filmRate = () => Math.max(0.5, Math.min(2.5, 1 / speedFn()));
+  // the clip on screen: switched only once the new one plays its first frame (no flash of an old frame)
+  function filmShow(v) { for (const k of ['enter', 'grab', 'loop']) { const e = film[k]; if (e === v) e.classList.add('on'); else if (e.classList.contains('on')) { e.classList.remove('on'); if (k !== 'loop') e.pause(); } } }
+  async function filmStart(v, from) {
+    v.playbackRate = filmRate();
+    if (Math.abs(v.currentTime - from) > 0.02) { try { v.currentTime = from; } catch (e) {} await new Promise(r => { const t = setTimeout(r, 400); v.addEventListener('seeked', () => { clearTimeout(t); r(); }, { once: true }); }); }
+    await v.play().catch(() => {});
+    filmShow(v);
+  }
+  // play v from `from` to `to`; at each [time, fn] of `at` call fn; never waits longer than the clip should take
+  async function filmRun(v, from, to, at = []) {
+    await filmStart(v, from);
+    const t0 = performance.now(), lim = (to - from) / filmRate() * 1000 + 600, fired = new Set();
+    await new Promise(res => {
+      const chk = () => {
+        const t = v.currentTime, over = t >= to || v.ended || performance.now() - t0 > lim;
+        for (const [a, fn] of at) if (!fired.has(a) && (t >= a || over)) { fired.add(a); fn(); }
+        if (over) res(); else requestAnimationFrame(chk);
+      };
+      requestAnimationFrame(chk);
+    });
+  }
+  async function filmLoopFor(ms, rate = 1) {
+    const v = film.loop;
+    if (!v.classList.contains('on')) await filmStart(v, 0);
+    v.playbackRate = filmRate() * rate;
+    await wait(ms * speedFn());
+  }
+  function filmShake() { if (!api.reduced && film) retrigger(film.wrap, 'shk'); }
+  async function filmFall(evs, ctx, from, gazeX, bought) {
+    if (filmBroken) return null;
+    const F = film = filmEls(); if (!F) return null;
+    const ok = await filmReady(F.enter, 3000); if (!ok) { filmBroken = true; return null; }
+    // math v5: a fall about every 5th round. In a round the film is short: one whole catch, the other ledges flash past;
+    // the bought FREE FALL keeps up to three catches
+    const K = evs.filter(e => e.type === 'ledge').length, GRABS = bought ? (K <= 3 ? K : 2) : Math.min(1, K);
+    // a big wide screen (2026-11-29, the user: the film looked bad on a big monitor): the film is drawn 1344 px wide, so where
+    // it would be stretched more than 1.2x it plays in a framed window at about its own size, the game dimmed behind it
+    const sw = full.clientWidth, sh = full.clientHeight, dpr = window.devicePixelRatio || 1;
+    const framed = sw > sh && sw * dpr > 1600;
+    F.wrap.classList.toggle('win', framed);
+    if (framed) {
+      if (!F.frame.getAttribute('src')) F.frame.src = 'img/film-frame.webp';
+      const fw = Math.min(sw * 0.86, sh * 0.86 * 2688 / 1520, 1600 / dpr / 0.895);
+      F.wrap.style.setProperty('--fw', Math.round(fw) + 'px');
+    }
+    // where the coins burst: on the film (the window's opening, or the whole screen)
+    const FR = () => { const r = (framed ? F.box.querySelector('.ls-film.on') || F.enter : F.wrap).getBoundingClientRect(), b = full.getBoundingClientRect(); return { x: r.left - b.left, y: r.top - b.top, w: r.width, h: r.height }; };
+    const X = f => FR().x + FR().w * f, Y = f => FR().y + FR().h * f;
+    // the blessing over the bridge, then the film fades in on the tile that shatters
+    appEl.classList.add('ls-in-fall'); retrigger(ui.wipe, 'go'); SND.emit('fallStart'); torchFlare = 1;   // ls-in-fall first: a softer flash (game.css)
+    if (gazeS) { stopTweens(gazeS.lvl); tween(gazeS.lvl, { v: 1 }, 260, 'outQuad'); }
+    F.wrap.classList.add('on');
+    const card = vaultCard(from === 0 && gazeX > 1 ? 'THE BLESSED FALL ×' + gazeX : 'THE BLESSED FALL', gazeX > 1 ? "THE IDOL'S GAZE: EVERY LEDGE ×" + gazeX : 'THE IDOL BLESSES HIS FALL · EVERY LEDGE HOLDS TREASURE', 1500);
+    // the dive through the empty mist (about 1.0-2.0 s of the clip) goes by faster (seen in the recording, 2026-11-29)
+    await filmRun(F.enter, FILM.enter.from, FILM.enter.to, [[0.75, () => { filmShake(); shake(0.4); }], [1.0, () => { F.enter.playbackRate = filmRate() * 1.9; }], [1.5, () => SND.emit('fallWind')], [2.0, () => { F.enter.playbackRate = filmRate(); }]]);
+    await card;
+    let win = from, n = 0, side = 1;
+    for (const e of evs) {
+      if (e.type === 'ledge') {
+        n++;
+        const pay = (x, y, big) => {
+          win = e.win; setMeter(win); plaqueWin(win, 'LEDGE ' + e.k); SND.emit('ledge', Math.min(10, e.k));
+          coinBurst(x, y, (big ? 24 : 12) + e.k * 2, { up: big ? 1.4 : 1.1, spread: 1.6 }); glints(x, y, big ? 12 : 6, U() * (big ? 9 : 5));
+        };
+        if (n <= GRABS && await filmReady(F.grab, 1500)) {
+          // a whole catch: he grabs the ledge, swings round it and scoops the gold; the money comes with the burst
+          // every second catch is mirrored (the ledge on the left), so two catches in a row are not the same picture
+          const mir = n % 2 === 0; F.grab.classList.toggle('mir', mir);
+          await filmRun(F.grab, FILM.grab.from, FILM.grab.to, [[FILM.grab.hit, () => { pay(X(mir ? 0.4 : 0.6), Y(0.5), true); filmShake(); }]]);
+        } else {
+          // deeper: he streaks past the ledges; each one bursts gold off the wall as he passes, faster and faster
+          SND.emit('fallWind');
+          await filmLoopFor(Math.max(320, 800 - (n - GRABS) * 55), 1 + Math.min(0.8, (n - GRABS) * 0.08));
+          side = -side; pay(X(side > 0 ? 0.8 : 0.2), Y(0.35 + Math.random() * 0.25), false);
+        }
+      } else if (e.type === 'river') {
+        // the bottom: the last stretch, a flash of gold and a rain of coins over the film
+        win = e.win;
+        await filmLoopFor(bought ? 900 : 550, 1.4);
+        retrigger(ui.wipe, 'go'); SND.emit('river'); filmShake(); shake(0.55); coinRain(70, 1.2);
+        plaqueWin(win, 'THE BLESSED FALL');
+        await vaultCard('THE BLESSED FALL', 'THE FALL ADDED ' + ctx.winMoney(ctx.units(win - from)), bought ? 1500 : 1100);
+      }
+    }
+    // back on the bridge: the film fades out, he stands at the start again
+    F.wrap.classList.remove('on'); appEl.classList.remove('ls-in-fall');
+    await wait(380);
+    for (const k of ['enter', 'grab', 'loop']) { F[k].pause(); F[k].classList.remove('on'); }
+    monkey.alpha = 1; monkey.x = START_X; monkey.y = standY(); rig.play('idle', { loop: true, mix: 0.2 }); if (flipM) flipM.release();
+    return win;
   }
 
   /* ---------------- moves ---------------- */
@@ -923,7 +1099,8 @@ const homeCam = () => {
     if (v > (moneyTag.v || 0)) { stopTweens(moneyTag.scale); moneyTag.scale.set(1.35); tween(moneyTag.scale, { x: 1, y: 1 }, 280, 'outBack'); }
     moneyTag.v = v;
   }
-  function setPlaque(text, sub) { paintNum(ui.plaqueVal, text); ui.plaqueSub.textContent = sub || ''; ui.plaque.classList.remove('pop'); void ui.plaque.offsetWidth; ui.plaque.classList.add('pop'); }
+  // no value yet ('—'): the line alone, in the middle of the green panel (2026-11-29, the user: a faded, cut dash under the idol)
+  function setPlaque(text, sub) { ui.plaque.classList.toggle('noval', !text || text === '—'); paintNum(ui.plaqueVal, text); ui.plaqueSub.textContent = sub || ''; ui.plaque.classList.remove('pop'); void ui.plaque.offsetWidth; ui.plaque.classList.add('pop'); }
 
   async function trapAt(i, kind, blessed = false) {
     const t = tiles[i - 1]; if (!t) return;
@@ -959,10 +1136,16 @@ const homeCam = () => {
     await tween(o, { t: 1 }, 260, 'lin', k => { t.x = t.home.x + Math.sin(k * 46) * 5 * (1 - k); t.rotation = Math.sin(k * 33) * 0.035 * (1 - k); });
     t.rotation = 0; t.falling = true; t.lit.tint = 0xFFFFFF;
     splitTile(t, i);
+    if (blessed && !filmBroken) { t.falling = true; await wait(200 * speedFn()); return; }   // the film shows his drop (filmFall)
     if (blessed) {
       // the blessed fall (v3): he does not scramble back, he drops into the chasm after the halves of the tile
       const fo = { t: 0 }, fx = monkey.x, fy = monkey.y; t.falling = true;
-      await tween(fo, { t: 1 }, 520, 'inQuad', k => { monkey.x = fx + (tileX(i) - fx) * Math.min(1, k * 2); monkey.y = fy + 520 * k * k; monkey.alpha = 1 - Math.max(0, k - 0.6) * 2.5; });
+      // cartoon timing (2026-11-29, the user: the fall was lame): he hangs in the air for a beat, then drops, stretched
+      // long and turning, and is gone before the gold wipe
+      await tween(fo, { t: 1 }, 140, 'outQuad', k => { monkey.y = fy - 10 * k; });
+      fo.t = 0;
+      await tween(fo, { t: 1 }, 460, 'inCubic', k => { monkey.x = fx + (tileX(i) - fx) * Math.min(1, k * 2); monkey.y = fy - 10 + 560 * k * k; monkey.rotation = 0.5 * k; monkey.scale.set(1 - 0.12 * k, 1 + 0.2 * k); monkey.alpha = 1 - Math.max(0, k - 0.7) * 3.3; });
+      monkey.rotation = 0; monkey.scale.set(1, 1);
       beanie.visible = false; return;
     }
     // he scrambles back to safety
@@ -972,18 +1155,12 @@ const homeCam = () => {
     await wait(Math.max(500, 940 - (performance.now() - trapT0)));
     if (bareHead) await beanieBack(); else rig.play('idle', { loop: true, mix: 0.25 });
   }
-  // the beanie falls back onto his head, and only then is he at rest (the idle clip and drawing wear it)
+  // back at rest with his beanie on: it simply is on his head again (2026-12-02, the user: it fell from the top of the
+  // screen; "I want it to just appear"). The idle clip and drawing wear it; no beanie drops in from above
   async function beanieBack() {
-    const pop = window.LS_MONKEY.beanie, ms = RIG_S_NOW(), hx = monkey.x + pop.x * ms, hy = monkey.y + pop.y * ms;
-    beanie.scale.set(pop.w * ms / beanie.texture.width); beanie.alpha = 1; beanie.visible = true;
-    if (beanie.parent !== monkey.parent) monkey.parent.addChild(beanie); else beanie.parent.setChildIndex(beanie, beanie.parent.children.length - 1);
-    const o = { t: 0 };
-    await tween(o, { t: 1 }, 300, 'inQuad', k => { beanie.x = hx - 36 * (1 - k); beanie.y = hy - 170 * (1 - k); beanie.rotation = 0.6 * (1 - k); });
+    beanie.visible = false;
     rig.play('idle', { loop: true, mix: 0.04 });
     if (flipM && flipM.has('monkey-idle')) flipM.start('monkey-idle', true); else if (flipM) flipM.stop();
-    beanie.visible = false;
-    burst(hx, hy + 6, 6, { color: 0xFFB070, speed: 140, life: 380, grav: 400, size: 0.6 });
-    sfx('land');
   }
 
   /* ---------------- math v2 (2026-11-26): the idol's gaze and the relics ----------------
@@ -1423,7 +1600,8 @@ const homeCam = () => {
   /* ---------------- the round ---------------- */
   function reset() {
     tweens.clear(); skipBig = null; meterReset();
-    if (deep) { deep.visible = deepFg.visible = false; deep.removeChildren(); deepFg.removeChildren(); fallSp = null; fallOn = false; deepScroll.y = 0; } monkey.alpha = 1; if (appEl) appEl.classList.remove('ls-in-fall');
+    if (deep) { deep.visible = deepFg.visible = false; deep.removeChildren(); deepFg.removeChildren(); fallSp = null; fallOn = false; grabOn = false; grabSp = null; deepScroll.y = 0; }
+    if (film) { film.wrap.classList.remove('on'); for (const k of ['enter', 'grab', 'loop']) { film[k].pause(); film[k].classList.remove('on'); } } monkey.alpha = 1; if (appEl) appEl.classList.remove('ls-in-fall');
     if (inVault) leaveVault();
     monkey.x = START_X; monkey.y = standY(); monkey.rotation = 0; monkey.scale.set(1, 1);
     beanie.visible = false; idolS.visible = true; idolS.y = TOP + 6; idolS.alpha = 1; setPile(0); idleT = 0;
@@ -1448,7 +1626,7 @@ const homeCam = () => {
     // shortened (the tap-to-hurry layer is gone). Over the spin button a layer only skips a celebration (5.8, 8.1)
     if (ui.hurryMedal) ui.hurryMedal.hidden = false;
     if (MODE[ctx.mode] && MODE[ctx.mode].flag) mode = ctx.mode;
-    reset();
+    reset(); appEl.classList.add('ls-round');   // the gauge shows only while a round runs (game.css)
     const flag = MODE[ctx.mode].flag;
     let win = 0, reach = 0, vaultKind = null, from = 0, ropes = 0, gk = 0;
     SND.wake(); SND.playMusic('temple', 0); SND.setLevel(1);
@@ -1457,7 +1635,7 @@ const homeCam = () => {
     if (setup) await showSetup(setup);
     if (flag) {
       hrig.play('wave', { mix: 0.08, fadeSwap: 0.06, then: 'idle', thenMix: 0.25 });   // he sends his monkey off across the bridge
-      await camTo(monkey.x + lead(), TOP - 110, 1.32, 520);
+      await camTo(monkey.x + lead(), TOP - 110, Z(1.32), 520);
     }
     // the monkey stands on tile i with the round now worth w (from the event): the tile pays, the coin flies to the pack
     const reached = (i, w) => {
@@ -1486,7 +1664,7 @@ const homeCam = () => {
         await hopTo(tileX(e.i), standY());
         reach = e.i;
         landTile(tiles[e.i - 1], e.i >= flag ? 1.2 : 1);
-        camTo(Math.min(monkey.x + lead(), W), TOP - 110, e.i >= 9 ? 1.42 : 1.32, 420);
+        camTo(Math.min(monkey.x + lead(), W), TOP - 110, Z(1.32), 420);
         reached(e.i, e.win);
         if (e.i === N - 1) SND.tension(true);          // one tile from the idol: the music holds its breath (6.4)
         await wait(90);
@@ -1494,7 +1672,7 @@ const homeCam = () => {
         if (e.i >= 10) await peek();
         await saveAt(e.i);
         reach = e.i;
-        camTo(Math.min(monkey.x + lead(), W), TOP - 110, e.i >= 9 ? 1.42 : 1.32, 420);
+        camTo(Math.min(monkey.x + lead(), W), TOP - 110, Z(1.32), 420);
         if (e.i >= flag) reached(e.i, e.win); else setPlaque('—', 'SAVED BY THE ROPE');
         if (e.i === N - 1) SND.tension(true);
         await wait(90);
@@ -1517,12 +1695,12 @@ const homeCam = () => {
         if (reach < flag && !blessed) { setPlaque('—', 'THE FLAG WAS NOT REACHED'); SND.emit('lose'); }
       } else if (e.type === 'fall') {
         const at = events.indexOf(e), rest = []; for (let j = at + 1; j < events.length && (events[j].type === 'ledge' || events[j].type === 'river'); j++) rest.push(events[j]);
-        win = await blessedFall(rest, ctx, e.from, e.gaze || 1);   // e.gaze: only in the FREE FALL buy
+        win = await blessedFall(rest, ctx, e.from, e.gaze || 1, true);   // math v7: a rare fall (about 1 in 111), always the whole film   // e.gaze: only in the FREE FALL buy
       } else if (e.type === 'ledge' || e.type === 'river') {
         /* played by blessedFall */
       } else if (e.type === 'idol') {
         win = e.win;
-        await camTo(IDOL_X - 120, TOP - 110, 1.32, 400);
+        await camTo(IDOL_X - 120, TOP - 110, Z(1.32), 400);
         await hopTo(IDOL_X - 78, standY() - 4, { height: 60 });
         SND.tension(false); sfx('idol'); shake(0.45);
         tween(idolS, { y: idolS.y - 40 }, 400, 'outBack');
@@ -1533,7 +1711,7 @@ const homeCam = () => {
         // the idol wakes (review 2: the peak had no tension): its eyes blaze, the temple trembles, the light pours out
         if (gazeS) { stopTweens(gazeS.lvl); tween(gazeS.lvl, { v: 1 }, 260, 'outQuad'); }
         torchFlare = 1; retrigger(ui.flash, 'go');
-        await camTo(IDOL_X - 60, TOP - 140, 1.6, 520);
+        await camTo(IDOL_X - 60, TOP - 140, Z(1.6), 520);
         for (let i = 0; i < 3; i++) { shake(0.35 + i * 0.15); burst(IDOL_X, TOP - 135, 18 + i * 10, { color: 0xFFE7A0, speed: 380 + i * 80, life: 900, grav: 200 }); await wait(260); }
         await wait(300);
       } else if (e.type === 'vault') {
@@ -1581,10 +1759,10 @@ const homeCam = () => {
     const lap = (vaultKind ? gtiles.slice(0, gk + 1) : tiles.slice(flag ? flag - 1 : 0, reach)).filter(t => t && !t.falling).slice(-9);
     if (x >= Math.max(1, ctx.cost) && x / Math.max(1, ctx.cost) < BIG_AT && !ctx.capped) await winShow(ctx, x, lap);
     await bigWin(ctx, x, lap);
-    if (flag && !inVault) { const h = homeCam(); await camTo(narrow() ? monkey.x + VW * 0.1 : h.x, h.y, h.z, 520); }
+    if (flag && !inVault) { const h = homeCam(); await camTo(monkey.x + lead(), h.y, h.z, 520); }
     if (vaultKind) SND.playMusic('temple', 0); else SND.setLevel(0);
     if (ui.hurry) ui.hurry.hidden = true; if (ui.hurryMedal) ui.hurryMedal.hidden = true;
-    heroMoney(0); ctx.setWin(ctx.winUnits, false); appEl.classList.remove('ls-in-vault');
+    heroMoney(0); ctx.setWin(ctx.winUnits, false); appEl.classList.remove('ls-in-vault', 'ls-round');
     setTimeout(() => loadRest(), 2500);             // the first round is over: the rest of the clips and the Vault's music
     return { feature: !!vaultKind };
   }
@@ -1602,6 +1780,9 @@ const homeCam = () => {
       const amt = stepper.querySelector('.lz-amount'); if (amt) medal.append(amt);      // the amount: a badge on the medallion's foot
       ui.hurryMedal = a.h('div', { class: 'ls-hurry-medal', hidden: '', 'aria-hidden': 'true' }); medal.append(ui.hurryMedal);
       ui.hurryMedal.addEventListener('pointerdown', () => skipBig && skipBig());      // standard 1.5: the spin button skips a celebration, never the round
+      // in autoplay the button reads STOP AUTO: the layer over it took the tap, so the autoplay never stopped (2026-12-02,
+      // the user: "PLAY does not stop the rounds"). The tap goes on to the button; the round in play still ends normally
+      ui.hurryMedal.addEventListener('click', () => { const b = $('lzAction'); if (b && b.classList.contains('auto')) b.click(); });
     }
     const dock = a.h('div', { class: 'ls-dock' });
     if ($('lzModes')) dock.append($('lzModes'));
@@ -1662,8 +1843,6 @@ const homeCam = () => {
       <h3>The idol and the Vault</h3>
       <h3>The blessed fall</h3>
       <p>When a tile gives way and ends the run, the idol may bless the fall (${R.fall ? R.fall.blessPct : ''}% of falls, on any tile, before the flag too). The monkey drops into the chasm and catches ledges of treasure on the way down: the first ledge always, and each next one in ${R.fall ? R.fall.deepHoldPct : ''}% of cases, up to ${R.fall ? R.fall.deep.length : ''} ledges. The fall wins the value of the deepest ledge he caught, times the idol's gaze, on top of what the bridge won. Ledge values: ${R.fall ? R.fall.deep.slice(0, 8).map(v => fmtX(v)).join(', ') + ' … ' + fmtX(R.fall.deep[R.fall.deep.length - 1]) : ''}. Relics do not change the fall.</p>
-      <h3>Free Fall</h3>
-      <p>FREE FALL costs ${MODE.fall ? MODE.fall.cost : 30}× the play amount and starts a blessed fall straight away. The idol's gaze is drawn first (×1, ×2 or ×3, as in a round). The ledges are worth ${R.fall ? R.fall.buyScale : ''} times their value in a round: ${R.fall ? R.fall.buyDeep.slice(0, 6).map(v => fmtX(v)).join(', ') + ' …' : ''}, times the gaze, up to the max win.</p>
       <p>Tile 12 holds the idol. Reaching it wins the value of the round on tile 12 (with the gaze and the relics) and opens <b>the Vault</b> at once. The gaze and the relics do not change the golden tiles.</p>
       <p>In the Vault the monkey crosses a golden bridge with ${v.ropes} ropes. Each golden tile he reaches is worth more (about +15% a tile, from ${fmtX(v.values[0])}). When a golden tile gives way a rope catches him and he tries again from where he was. When the last rope is used, the Vault wins the value of the farthest golden tile, added to the idol's value.</p>
       <p>The Vault cannot be triggered again from inside the Vault.</p>
@@ -1828,7 +2007,7 @@ const homeCam = () => {
     addEventListener('resize', place);
     new ResizeObserver(place).observe(intro.querySelector('.lz-intro-in'));
     // the fonts change the notes' size: place them again once they are in
-    document.fonts && document.fonts.load('20px "Patrick Hand"').then(place).catch(() => {});
+    document.fonts && document.fonts.load('600 20px "Barlow Semi Condensed"').then(place).catch(() => {});
     // PLAY: the flag goes in on the second stone and the view dives onto the bridge (the shell fades the screen in 0.45 s)
     btn.addEventListener('click', () => { if (!btn.disabled) intro.classList.add('ls-dive'); }, true);
   }
@@ -1847,9 +2026,7 @@ const homeCam = () => {
         blurb: `Start straight in the Vault with ${R.vault.vault.ropes} ropes.`, confirmTitle: 'Open the Vault?', confirmLabel: 'Open' },
       { name: 'grand', kind: 'feature', label: 'GRAND VAULT', cost: MODE.grand.cost, maxWin: MODE.grand.maxWin,
         blurb: `Start in the Vault with ${R.vault.grand.ropes} ropes and higher golden tiles.`, confirmTitle: 'Open the Grand Vault?', confirmLabel: 'Open' },
-      // v4 (2026-11-28, the user: a FREE FALL to buy, price 30): a blessed fall straight away, treasures x${R.fall ? R.fall.buyScale : ''}
-      { name: 'fall', kind: 'feature', label: 'FREE FALL', cost: MODE.fall.cost, maxWin: MODE.fall.maxWin,
-        blurb: 'A blessed fall straight away: the monkey drops into the chasm and catches ledges of treasure, worth more than in the round.', confirmTitle: 'Start a Free Fall?', confirmLabel: 'Fall' },
+      // FREE FALL (v4) was taken off the buy options on 2026-11-29 (the user); the blessed fall stays in the round
     ],
     modeGroupLabel: 'Flag on',
     featureName: 'the Vault', statLabel: 'Vaults',
@@ -1872,7 +2049,7 @@ const homeCam = () => {
       stage.append(full);
       appEl = document.getElementById('lzApp');
       // the control bar (bar.css) draws with the game's own pictures: the jade tile, the flag, the rope, the idol
-      for (const [v, k] of [['--ls-tile-img', 'tile'], ['--ls-flag-img', 'flag'], ['--ls-rope-img', 'rope'], ['--ls-idol-img', 'idol'], ['--ls-bar-img', 'ui-strip'], ['--ls-medal-img', 'ui-medal'], ['--ls-knob-img', 'ui-knob'], ['--ls-coin-img', 'coin'], ['--ls-gfill-img', 'ui-gauge-fill'], ['--ls-plaque-img', 'ui-plaque'], ['--ls-winpanel-img', 'ui-winpanel'], ['--ls-tag-img', 'ui-tag'], ['--ls-digits-img', 'ui-digits'], ['--ls-button-img', 'ui-button'], ['--ls-loadbar-img', 'ui-loadbar'], ['--ls-loadfill-img', 'ui-loadfill'], ['--ls-logo-img', 'ui-logo']]) if (ART[k]) appEl.style.setProperty(v, `url("${ART[k]}")`);
+      for (const [v, k] of [['--ls-tile-img', 'tile'], ['--ls-flag-img', 'flag'], ['--ls-rope-img', 'rope'], ['--ls-idol-img', 'idol'], ['--ls-bar-img', 'ui-strip'], ['--ls-medal-img', 'ui-medal'], ['--ls-knob-img', 'ui-knob'], ['--ls-coin-img', 'coin'], ['--ls-gfill-img', 'ui-gauge-fill-h'], ['--ls-plaque-img', 'ui-plaque'], ['--ls-winpanel-img', 'ui-winpanel'], ['--ls-tag-img', 'ui-tag'], ['--ls-digits-img', 'ui-digits'], ['--ls-button-img', 'ui-button'], ['--ls-loadbar-img', 'ui-loadbar'], ['--ls-loadfill-img', 'ui-loadfill'], ['--ls-logo-img', 'ui-logo']]) if (ART[k]) appEl.style.setProperty(v, `url("${ART[k]}")`);
       if (ART['ui-digits']) { DIGIMG = new Image(); DIGIMG.src = ART['ui-digits']; }
       barB(a); replayCard(a);
       // the flag buttons read as a tile: a small TILE over a big number, the value under it
@@ -1884,9 +2061,11 @@ const homeCam = () => {
       // MIN and MAX are not in this bar (bar.css); the rules say what the bar has
       const rb = document.getElementById('lzRulesBody');
       if (rb) rb.querySelectorAll('li').forEach(li => { if (/\bMIN\b/.test(li.textContent)) li.innerHTML = '<b>− / +</b> and the amount itself change the play amount. Tap the amount to pick any amount from the list.'; });
-      await document.fonts.load('40px Limelight').catch(() => {});
+      await document.fonts.load('700 40px Cinzel').catch(() => {});
       // the bar's pictures and the win titles are DOM images (CSS / <img>): no texture, and a title loads only when it shows
-      for (const k of Object.keys(ART)) if (!/^(title-|ui-|fall-)/.test(k)) tex[k] = await loadTex(k);   // the fall's pictures: fallTex() (first-load budget)
+      // not as textures: the titles and the HUD (DOM), the fall's pictures (fallTex()), and the intro's pictures, the portrait and
+      // the torch monkey, which only the DOM shows (2026-11-29, first-load budget: the other orientation's intro was fetched for nothing)
+      for (const k of Object.keys(ART)) if (!/^(title-|ui-|fall-|intro-)|^(portrait|monkey-torch)$/.test(k)) tex[k] = await loadTex(k);
       ['tile', 'tile-cracked', 'tile-gold'].forEach(prepTileFx);
       // the motion clips (natural motion, 2026-11-25): the two rest clips before the first screen; the actions load right
       // after it (the first-load budget, standard: 8MB), and until each one arrives the rig's drawing plays that move
@@ -1911,8 +2090,10 @@ const homeCam = () => {
         if (restLoaded) return; restLoaded = true;
         // one clip at a time, 700 ms apart, so no frame waits for several decoders at once (review 11.5: a 0.4 s stall
         // in the second round while all the clips loaded together); the Vault's music after them
-        for (const n of Object.keys(VIDMETA.clips)) { if (!VIDS[n]) { vidLoad(n); await new Promise(r => setTimeout(r, 700)); } }
+        // the fall's own clips (monkey-fall, monkey-grab) only load when the film cannot play
+        for (const n of Object.keys(VIDMETA.clips)) { if (/^monkey-(fall|grab)$/.test(n)) continue; if (!VIDS[n]) { vidLoad(n); await new Promise(r => setTimeout(r, 700)); } }
         if (SND.loadRest) SND.loadRest();
+        filmPreload();                                   // the blessed fall's film, the sharp copy (filmFall)
         for (const k of Object.keys(ART)) if (/^title-/.test(k)) { const im = new Image(); im.src = ART[k]; im.decode && im.decode().catch(() => {}); await new Promise(r => setTimeout(r, 120)); }
         await new Promise(r => setTimeout(r, 4000));
         // an atlas for every clip whose video cannot be used (from disk: all of them; a video still loading is just awaited)
@@ -1948,6 +2129,9 @@ const homeCam = () => {
         Object.assign(box.style, { left: win.x + 'px', top: win.y + 'px', width: win.w + 'px', height: win.h + 'px' });
         box.style.setProperty('--u', (Math.min(win.w, win.h * 16 / 9) / 100 * (win.w / win.h < 1.2 ? 1.3 : 1)).toFixed(3) + 'px');
         if (!api.busy) { camState = inVault ? camState : homeCam(); } applyCam();
+        // the tension gauge hangs on the face of the explorer's cliff, under his feet (2026-11-29, the user: it stood beside
+        // him at some window shapes): the cliff's top edge on the screen, in the home camera
+        if (cam && !inVault) { const d = stagePt(cam, START_X, TOP); if (isFinite(d.y)) box.style.setProperty('--ls-deck', d.y.toFixed(1) + 'px'); }
       };
       layout();
       const ro = new ResizeObserver(() => layout()); ro.observe(full); if (panel) ro.observe(panel); if (top) ro.observe(top);
@@ -1963,9 +2147,9 @@ const homeCam = () => {
         a.h('div', { class: 'ls-win-in' }, ui.winT = a.h('b', { class: 'ls-win-t', text: 'WIN' }), ui.winAmt = a.h('strong', { class: 'ls-win-amt', text: '' }), ui.winX = a.h('small', { class: 'ls-win-x', text: '' })));
       ui.fxc = a.h('canvas', { class: 'ls-fxc' });
       ui.vig = a.h('div', { class: 'ls-vig' });
-      ui.meter = a.h('div', { class: 'ls-meter', 'aria-hidden': 'true' }, a.h('img', { class: 'ls-meter-frame', src: ART['ui-gauge'] || '', alt: '' }),
+      ui.meter = a.h('div', { class: 'ls-meter', 'aria-hidden': 'true' }, a.h('img', { class: 'ls-meter-frame', src: ART['ui-gauge-h'] || ART['ui-gauge'] || '', alt: '' }),
         ui.meterFill = a.h('i', { class: 'ls-meter-fill' }), ui.meterMarks = a.h('div', { class: 'ls-meter-marks' }));
-      M_AT.forEach((x, i) => { const b = a.h('b'); paintNum(b, x + '×'); b.style.bottom = (12.15 + M_NOTCH[i] * 67.1).toFixed(2) + '%'; ui.meterMarks.append(b); });
+      M_AT.forEach((x, i) => { const b = a.h('b'); paintNum(b, x + '×'); b.style.left = (G_LEFT + M_NOTCH[i] * G_W).toFixed(2) + '%'; ui.meterMarks.append(b); });
       // tap anywhere on the stage during a round: the rest of the round runs faster (under the win banners, which skip)
       ui.hurry = a.h('div', { class: 'ls-hurry', hidden: '' });
       box.append(ui.vig, ui.hurry, ui.meter, ui.plaque, ui.ropes, ui.vaultTitle, ui.wipe, ui.win, ui.big, ui.fxc);
@@ -1977,7 +2161,7 @@ const homeCam = () => {
       document.addEventListener('visibilitychange', () => { if (document.hidden) app.ticker.stop(); else app.ticker.start(); });
       reset();
     },
-    reset() { reset(); if (ui.hurry) ui.hurry.hidden = true; if (ui.hurryMedal) ui.hurryMedal.hidden = true; },     // the shell calls this after a round that failed
+    reset() { reset(); if (appEl) appEl.classList.remove('ls-round'); if (ui.hurry) ui.hurry.hidden = true; if (ui.hurryMedal) ui.hurryMedal.hidden = true; },     // the shell calls this after a round that failed
     play,
     idle() {
       if (inVault) { setTimeout(() => { if (!api.busy && inVault) { ui.wipe.classList.remove('go'); void ui.wipe.offsetWidth; ui.wipe.classList.add('go'); setTimeout(() => { if (!api.busy) reset(); }, 380); } }, 1400); return; }
